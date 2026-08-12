@@ -22,6 +22,10 @@ public sealed class CreateAssuranceFromDossiersValidator : AbstractValidator<Cre
             .Must(lines => lines.Select(line => line.LigneDIId).Distinct().Count() == lines.Count)
             .WithMessage("Une ligne DI ne peut être sélectionnée qu'une fois.");
 
+        RuleFor(command => command)
+            .Must(command => command.DossierIds.ToHashSet().SetEquals(command.Lignes.Select(line => line.DossierId)))
+            .WithMessage("Chaque DI sélectionnée doit contenir au moins une ligne assurée.");
+
         RuleForEach(command => command.Lignes).ChildRules(line =>
         {
             line.RuleFor(item => item)

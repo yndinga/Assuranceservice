@@ -91,6 +91,22 @@ public sealed class CreateAssuranceFromDossiersHandlerTests
     }
 
     [Fact]
+    public void Validator_RejectsSelectedDossierWithoutInsuredLine()
+    {
+        var first = CreateDossier("DI-001", "CG", "PNR", 10m);
+        var second = CreateDossier("DI-002", "CG", "PNR", 10m);
+        var firstLine = first.Commandes.Single().LignesCommandes.Single();
+        var command = CreateCommand(
+            [first, second],
+            [new AssuranceLigneSelection(first.Id, firstLine.Id, null, null, null, null, null, null)]);
+
+        var result = new CreateAssuranceFromDossiersValidator().Validate(command);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, error => error.ErrorMessage.Contains("chaque DI", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task Handle_ExposesTypedDurationAndCalculatedTotals()
     {
         var dossier = CreateDossier("DI-001", "CG", "PNR", 10m);
