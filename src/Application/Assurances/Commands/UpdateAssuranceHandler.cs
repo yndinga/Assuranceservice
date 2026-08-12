@@ -22,13 +22,11 @@ public class UpdateAssuranceHandler : IRequestHandler<UpdateAssuranceCommand, Un
             throw new ArgumentException($"Assurance with ID {request.Id} not found.");
         }
 
-        if (StatutAssuranceCodes.IsVisaDemande(assurance.Etat) || StatutAssuranceCodes.IsModificationSoumise(assurance.Etat) || StatutAssuranceCodes.IsRefuse(assurance.Etat))
+        if (!StatutAssuranceCodes.IsElabore(assurance.Etat) && !StatutAssuranceCodes.IsModificationDemandee(assurance.Etat))
         {
             throw new InvalidOperationException("L'assurance n'est pas editable dans son statut actuel.");
         }
 
-        assurance.NoPolice = request.NoPolice;
-        assurance.NumeroCert = request.NumeroCert;
         assurance.ImportateurNom = request.Importateur;
         assurance.TypeContrat = request.TypeContrat;
         assurance.Duree = request.Duree;
@@ -91,4 +89,3 @@ public class UpdateAssuranceHandler : IRequestHandler<UpdateAssuranceCommand, Un
         return int.TryParse(value?.Trim(), out var days) && days > 0 ? days : null;
     }
 }
-
