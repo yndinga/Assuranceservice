@@ -71,6 +71,8 @@ public sealed class CreateAssuranceFromDossierHandler : IRequestHandler<CreateAs
         var ligne = commande.LignesCommandes
             .OrderBy(l => l.NoLigne == 0 ? int.MaxValue : l.NoLigne)
             .FirstOrDefault();
+        if (ligne is null)
+            throw new InvalidOperationException("Aucune ligne DI assurable n'a ete trouvee dans le dossier.");
 
         var modeDeTransport = ModeDeTransportCodes.Normalize(dossier.ModeDeTransport);
         var now = DateTime.UtcNow;
@@ -79,6 +81,7 @@ public sealed class CreateAssuranceFromDossierHandler : IRequestHandler<CreateAs
 
         var assurance = new Assurance
         {
+            Id = Guid.NewGuid(),
             NoFacture = commande.NoFacture,
             ImportateurNom = dossier.ImportateurNom ?? string.Empty,
             ImportateurNIU = dossier.ImportateurNIU ?? string.Empty,
@@ -98,6 +101,55 @@ public sealed class CreateAssuranceFromDossierHandler : IRequestHandler<CreateAs
             CreerLe = now,
             ModifierLe = now
         };
+
+        var declaration = new AssuranceDeclaration
+        {
+            Id = Guid.NewGuid(),
+            AssuranceId = assurance.Id,
+            DeclarationId = dossier.Id,
+            NumeroDI = dossier.NoDossier,
+            PaysEmbarquementCode = NormalizeCode(commande.PaysEmbarquement ?? commande.PaysProvenance) ?? string.Empty,
+            PortEmbarquementCode = ResolveEmbarquementCode(modeDeTransport, commande),
+            Assurance = assurance,
+            CreerPar = user,
+            ModifierPar = user,
+            CreerLe = now,
+            ModifierLe = now
+        };
+        var assuranceLigne = new AssuranceLigne
+        {
+            Id = Guid.NewGuid(),
+            AssuranceId = assurance.Id,
+            AssuranceDeclarationId = declaration.Id,
+            DeclarationId = dossier.Id,
+            SourceCommandeId = commande.Id,
+            SourceLigneDIId = ligne.Id,
+            NoLigne = ligne.NoLigne,
+            PositionTarifaire = ligne.PositionTarifaire ?? string.Empty,
+            Designation = ligne.Designation ?? string.Empty,
+            Marque = ligne.Marque ?? string.Empty,
+            Colisage = ligne.Colisage ?? string.Empty,
+            Quantite = ligne.Quantite,
+            MasseBrute = ligne.MasseBrute,
+            MasseNette = ligne.MasseNette,
+            Volume = ligne.Volume,
+            PrixUnitaire = ligne.PrixUnitaire,
+            ValeurDevise = ligne.ValeurDevise,
+            ValeurXAF = ligne.ValeurFCFA,
+            Devise = commande.Devise,
+            UniteStatistique = ligne.UniteStatistique,
+            PaysOrigine = ligne.PaysOrigine,
+            EstPartielle = false,
+            Assurance = assurance,
+            AssuranceDeclaration = declaration,
+            CreerPar = user,
+            ModifierPar = user,
+            CreerLe = now,
+            ModifierLe = now
+        };
+        declaration.Lignes.Add(assuranceLigne);
+        assurance.Declarations.Add(declaration);
+        assurance.Lignes.Add(assuranceLigne);
 
         var createdAssurance = await _assuranceRepository.CreateAsync(assurance);
         var voyage = await _transportDetailsRepository.AddVoyageAsync(new Voyage
@@ -192,6 +244,18 @@ public sealed class CreateAssuranceFromDossierHandler : IRequestHandler<CreateAs
         return string.IsNullOrWhiteSpace(value)
             ? null
             : value.Trim().ToUpperInvariant();
+    }
+
+    private static string ResolveEmbarquementCode(string modeDeTransport, DeclarationCommandeSource commande)
+    {
+        var value = modeDeTransport switch
+        {
+            ModeDeTransportCodes.Aerien => commande.AeroportEmbarquement,
+            ModeDeTransportCodes.Routier => commande.RouteNationale,
+            ModeDeTransportCodes.Fluvial => commande.FleuveEmbarquement ?? commande.PortEmbarquement,
+            _ => commande.PortEmbarquement
+        };
+        return NormalizeCode(value) ?? string.Empty;
     }
 
     private void EnsureCurrentOrganisationCanCreateAssurance(DeclarationDossierSource dossier)
