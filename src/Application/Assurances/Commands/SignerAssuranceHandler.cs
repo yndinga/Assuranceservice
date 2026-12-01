@@ -1,4 +1,4 @@
-﻿using AssuranceService.Application.Common;
+using AssuranceService.Application.Common;
 using AssuranceService.Domain.Constants;
 using AssuranceService.Domain.Events;
 using AssuranceService.Domain.Models;
@@ -15,19 +15,22 @@ public class SignerAssuranceHandler : IRequestHandler<SignerAssuranceCommand, Un
     private readonly IPartenaireService _partenaireService;
     private readonly IPublishEndpoint _publishEndpoint;
     private readonly ILogger<SignerAssuranceHandler> _logger;
+    private readonly ICurrentUserService _currentUser;
 
     public SignerAssuranceHandler(
         IAssuranceRepository assuranceRepository,
         INumeroGeneratorService numeroGeneratorService,
         IPartenaireService partenaireService,
         IPublishEndpoint publishEndpoint,
-        ILogger<SignerAssuranceHandler> logger)
+        ILogger<SignerAssuranceHandler> logger,
+        ICurrentUserService currentUser)
     {
         _assuranceRepository = assuranceRepository;
         _numeroGeneratorService = numeroGeneratorService;
         _partenaireService = partenaireService;
         _publishEndpoint = publishEndpoint;
         _logger = logger;
+        _currentUser = currentUser;
     }
 
     public async Task<Unit> Handle(SignerAssuranceCommand request, CancellationToken cancellationToken)
@@ -62,7 +65,7 @@ public class SignerAssuranceHandler : IRequestHandler<SignerAssuranceCommand, Un
             {
                 Id = Guid.NewGuid(),
                 AssuranceId = assurance.Id,
-                CreerPar = "System",
+                CreerPar = _currentUser.UserName,
                 CreerLe = DateTime.UtcNow
             };
             await _assuranceRepository.AddVisaAssuranceAsync(visa);
@@ -76,7 +79,7 @@ public class SignerAssuranceHandler : IRequestHandler<SignerAssuranceCommand, Un
         visa.VisaContent = request.VisaContent;
         visa.Statut = decision;
         visa.DateVisa = DateTime.UtcNow;
-        visa.ModifierPar = "System";
+        visa.ModifierPar = _currentUser.UserName;
         visa.ModifierLe = DateTime.UtcNow;
 
         assurance.Etat = decision;

@@ -4,6 +4,7 @@ using AssuranceService.Application.DTOs;
 using AssuranceService.Domain.Constants;
 using AssuranceService.Domain.Models;
 using MediatR;
+using Microsoft.Extensions.Logging;
 
 namespace AssuranceService.Application.Assurances.Commands;
 
@@ -11,6 +12,7 @@ public sealed class CreateAssuranceFromDossiersHandler
     : IRequestHandler<CreateAssuranceFromDossiersCommand, AssuranceDetailDto>
 {
     private const int DossierOuvert = 50;
+    private static readonly TimeSpan InvoiceImportTimeout = TimeSpan.FromSeconds(15);
 
     private readonly IDeclarationDossierClient _declarationClient;
     private readonly IAssuranceRepository _assuranceRepository;
@@ -19,6 +21,7 @@ public sealed class CreateAssuranceFromDossiersHandler
     private readonly IPrimeCalculatorService _primeCalculatorService;
     private readonly ICurrentUserService _currentUser;
     private readonly IDeclarationInvoiceImporter _invoiceImporter;
+    private readonly ILogger<CreateAssuranceFromDossiersHandler> _logger;
 
     public CreateAssuranceFromDossiersHandler(
         IDeclarationDossierClient declarationClient,
@@ -27,7 +30,8 @@ public sealed class CreateAssuranceFromDossiersHandler
         IPrimeRepository primeRepository,
         IPrimeCalculatorService primeCalculatorService,
         ICurrentUserService currentUser,
-        IDeclarationInvoiceImporter invoiceImporter)
+        IDeclarationInvoiceImporter invoiceImporter,
+        ILogger<CreateAssuranceFromDossiersHandler> logger)
     {
         _declarationClient = declarationClient;
         _assuranceRepository = assuranceRepository;
@@ -36,6 +40,7 @@ public sealed class CreateAssuranceFromDossiersHandler
         _primeCalculatorService = primeCalculatorService;
         _currentUser = currentUser;
         _invoiceImporter = invoiceImporter;
+        _logger = logger;
     }
 
     public async Task<AssuranceDetailDto> Handle(
@@ -87,6 +92,22 @@ public sealed class CreateAssuranceFromDossiersHandler
         };
 
         var declarationEntities = CreateDeclarationSnapshots(assurance, sources, user, now);
+        foreach (var source in sources
+                     .GroupBy(item => new
+                     {
+                         DossierId = item.Dossier.Id,
+                         CommandeId = item.Commande.Id
+                     })
+                     .Select(group => group.First()))
+        {
+            assurance.TransportSources.Add(AssuranceTransportSourceFactory.Create(
+                assurance,
+                source.Dossier.Id,
+                source.Commande,
+                user,
+                now));
+        }
+
         foreach (var source in sources)
         {
             var consumption = consumptions.GetValueOrDefault(source.Ligne.Id)
@@ -104,13 +125,13 @@ public sealed class CreateAssuranceFromDossiersHandler
         }
 
         if (assurance.Lignes.Count == 0)
-            throw new InvalidOperationException("L'assurance doit contenir au moins une ligne DI.");
+            throw new InvalidOperationException("L'assurance doit contenir au moins une ligne de declaration DI/ASI.");
 
         await _assuranceRepository.CreateAsync(assurance);
         await CreateVoyageSnapshotAsync(assurance, firstSource, modes, request, user, now, cancellationToken);
         await _assuranceRepository.SaveChangesAsync();
         await CreateInitialPrimeAsync(assurance, user);
-        await _invoiceImporter.ImportAsync(
+        await ImportInvoiceDocumentsAsync(
             assurance.Id,
             sources
                 .GroupBy(source => source.Dossier.Id)
@@ -126,6 +147,35 @@ public sealed class CreateAssuranceFromDossiersHandler
         return (saved ?? assurance).ToDetailDto();
     }
 
+    private async Task ImportInvoiceDocumentsAsync(
+        Guid assuranceId,
+        IReadOnlyCollection<DeclarationInvoiceSelection> selections,
+        string user,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(InvoiceImportTimeout);
+
+        try
+        {
+            await _invoiceImporter.ImportAsync(assuranceId, selections, user, timeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(
+                "La reprise automatique des factures DI de l'assurance {AssuranceId} a depasse {TimeoutSeconds} secondes. L'assurance reste enregistree.",
+                assuranceId,
+                InvoiceImportTimeout.TotalSeconds);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "La reprise automatique des factures DI de l'assurance {AssuranceId} a echoue. L'assurance reste enregistree.",
+                assuranceId);
+        }
+    }
+
     private async Task<IReadOnlyList<DeclarationDossierSource>> LoadDossiersAsync(
         IReadOnlyCollection<Guid> dossierIds,
         CancellationToken cancellationToken)
@@ -137,9 +187,9 @@ public sealed class CreateAssuranceFromDossiersHandler
         foreach (var dossier in dossiers)
         {
             if (dossier is null || dossier.EffectiveId == Guid.Empty)
-                throw new InvalidOperationException("Une DI sélectionnée est introuvable ou non visible.");
+                throw new InvalidOperationException("Une declaration DI/ASI selectionnee est introuvable ou non visible.");
             if (dossier.Etat != DossierOuvert)
-                throw new InvalidOperationException($"La DI {dossier.NoDossier ?? dossier.Id.ToString()} doit être ouverte (état 50). État actuel : {dossier.Etat}.");
+                throw new InvalidOperationException($"La declaration DI/ASI {dossier.NoDossier ?? dossier.Id.ToString()} doit etre ouverte (etat 50). Etat actuel : {dossier.Etat}.");
 
             EnsureCurrentOrganisationCanCreateAssurance(dossier);
             result.Add(dossier);

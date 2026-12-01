@@ -72,7 +72,7 @@ public sealed class CreateAssuranceFromDossierHandler : IRequestHandler<CreateAs
             .OrderBy(l => l.NoLigne == 0 ? int.MaxValue : l.NoLigne)
             .FirstOrDefault();
         if (ligne is null)
-            throw new InvalidOperationException("Aucune ligne DI assurable n'a ete trouvee dans le dossier.");
+            throw new InvalidOperationException("Aucune ligne assurable n'a ete trouvee dans la declaration DI/ASI.");
 
         var modeDeTransport = ModeDeTransportCodes.Normalize(dossier.ModeDeTransport);
         var now = DateTime.UtcNow;
@@ -150,6 +150,12 @@ public sealed class CreateAssuranceFromDossierHandler : IRequestHandler<CreateAs
         declaration.Lignes.Add(assuranceLigne);
         assurance.Declarations.Add(declaration);
         assurance.Lignes.Add(assuranceLigne);
+        assurance.TransportSources.Add(AssuranceTransportSourceFactory.Create(
+            assurance,
+            dossier.Id,
+            commande,
+            user,
+            now));
 
         var createdAssurance = await _assuranceRepository.CreateAsync(assurance);
         var voyage = await _transportDetailsRepository.AddVoyageAsync(new Voyage

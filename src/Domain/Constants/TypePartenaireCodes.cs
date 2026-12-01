@@ -9,6 +9,7 @@ public static class TypePartenaireCodes
     public const string Assureur = "ASSUREUR";
     public const string Courtier = "COURTIER";
     public const string AgentGeneral = "AGENT_GENERAL";
+    public const string Partenaire = "PARTENAIRE";
 
     public static readonly IReadOnlySet<string> Intermediaires = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {

@@ -9,6 +9,7 @@ public record VisaAssuranceDto
     public Guid AssuranceId { get; init; }
     public string TypePartenaire { get; init; } = string.Empty;
     public string Organisation { get; init; } = string.Empty;
+    public string? SignataireNom { get; init; }
     public bool VisaOK { get; init; }
     public string? VisaContent { get; init; }
     public string? Message { get; init; }

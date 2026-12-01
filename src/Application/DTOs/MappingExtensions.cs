@@ -223,6 +223,10 @@ public static class MappingExtensions
             Organisation = visa.Organisation,
             VisaOK = visa.VisaOK,
             VisaContent = visa.VisaContent,
+            SignataireNom = !string.IsNullOrWhiteSpace(visa.ModifierPar) && !string.Equals(visa.ModifierPar.Trim(), "System", StringComparison.OrdinalIgnoreCase)
+                ? visa.ModifierPar
+                : !string.IsNullOrWhiteSpace(visa.CreerPar) && !string.Equals(visa.CreerPar.Trim(), "System", StringComparison.OrdinalIgnoreCase)
+                    ? visa.CreerPar : null,
             Message = visa.Message,
             Licence = visa.Licence,
             DateVisa = visa.DateVisa,

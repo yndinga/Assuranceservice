@@ -15,8 +15,8 @@ public class GetAllAssurancesHandler : IRequestHandler<GetAllAssurancesQuery, Pa
 
     public async Task<PagedResult<AssuranceDto>> Handle(GetAllAssurancesQuery request, CancellationToken cancellationToken)
     {
-        const int page = 1;
-        const int perPage = 10;
+        var page = Math.Clamp(request.Page, 1, int.MaxValue / 100);
+        var perPage = Math.Clamp(request.PerPage, 1, 100);
 
         var (items, totalCount) = await _assuranceRepository.GetPagedAsync(
             request.Search,

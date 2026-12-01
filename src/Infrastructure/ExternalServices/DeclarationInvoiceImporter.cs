@@ -38,7 +38,9 @@ public sealed class DeclarationInvoiceImporter : IDeclarationInvoiceImporter
         _documentRepository = documentRepository;
         _declarationBaseUrl = (configuration["DeclarationImportationService:BaseUrl"]
             ?? "http://dossierimportservice:8080").TrimEnd('/');
-        _assuranceBucketName = configuration["MinIO:BucketName"] ?? "assurances";
+        _assuranceBucketName = configuration["MinIO:DocumentsBucketName"]
+            ?? configuration["MinIO:BucketName"]
+            ?? "ms-documents";
     }
 
     public async Task<int> ImportAsync(
@@ -104,7 +106,7 @@ public sealed class DeclarationInvoiceImporter : IDeclarationInvoiceImporter
         response.EnsureSuccessStatusCode();
 
         var originalFileName = SafeFileName(source.Description);
-        var objectKey = $"assurances/{assuranceId}/di/{selection.DossierId}/{Guid.NewGuid():N}_{originalFileName}";
+        var objectKey = $"assurance/assurances/{assuranceId}/di/{selection.DossierId}/{Guid.NewGuid():N}_{originalFileName}";
         await using var content = await response.Content.ReadAsStreamAsync(cancellationToken);
         await _storage.UploadAsync(
             _assuranceBucketName,
@@ -122,6 +124,8 @@ public sealed class DeclarationInvoiceImporter : IDeclarationInvoiceImporter
         {
             Id = Guid.NewGuid(),
             AssuranceId = assuranceId,
+            Date = source.Date?.ToUniversalTime() ?? now,
+            Reference = string.IsNullOrWhiteSpace(source.Reference) ? $"DOC-{source.Id:N}" : source.Reference,
             TypeDocument = "FACTURE_DI",
             Description = description,
             DocumentUrl = objectKey,
@@ -159,6 +163,9 @@ public sealed class DeclarationInvoiceImporter : IDeclarationInvoiceImporter
         Guid Id,
         Guid DossierId,
         Guid? CommandeId,
+        DateTime? Date,
+        string? Reference,
+        string? TypeDocument,
         string? Description,
         string? ContentType,
         long? FileSize);

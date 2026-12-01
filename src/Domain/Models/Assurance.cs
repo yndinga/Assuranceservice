@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.Json.Serialization;
 using AssuranceService.Domain.Models.Commons;
 
 namespace AssuranceService.Domain.Models;
@@ -73,6 +74,8 @@ public class Assurance : BaseModel
     public virtual ICollection<Document> Documents { get; set; } = new List<Document>();
     public virtual ICollection<AssuranceDeclaration> Declarations { get; set; } = new List<AssuranceDeclaration>();
     public virtual ICollection<AssuranceLigne> Lignes { get; set; } = new List<AssuranceLigne>();
+    [JsonIgnore]
+    public virtual ICollection<AssuranceTransportSource> TransportSources { get; set; } = new List<AssuranceTransportSource>();
 
     [NotMapped]
     public decimal ValeurDeviseTotale => Lignes.Sum(ligne => ligne.ValeurDevise ?? 0m);

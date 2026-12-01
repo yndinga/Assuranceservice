@@ -13,7 +13,7 @@ public interface IAssuranceRepository
     /// <summary>
     /// Liste paginée avec recherche (NoPolice, NumeroCert, ImportateurNom) et filtre par organisation connectée.
     /// Le filtre est déterminé par <paramref name="organisationType"/> : ASSUREUR → Assureur, COURTIER/AGENT_GENERAL → Intermediaire,
-    /// sinon (IMPORTATEUR/TRANSITAIRE) → OCRE. Aucun code = administrateur (pas de filtre).
+    /// PARTENAIRE → Assureur ou Intermediaire affecté, sinon (IMPORTATEUR/TRANSITAIRE) → OCRE. Aucun code = administrateur (pas de filtre).
     /// </summary>
     Task<(IEnumerable<Assurance> Items, int TotalCount)> GetPagedAsync(string? search, int page, int perPage, string? organisationCode, string? organisationType);
     /// <summary>Assurances où l'assureur (maison d'assurance) est désigné — il peut les signer.</summary>

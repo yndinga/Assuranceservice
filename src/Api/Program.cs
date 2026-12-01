@@ -1,4 +1,5 @@
-﻿using System.Text.Json.Serialization;
+using AssuranceService.Api.Pdf;
+using System.Text.Json.Serialization;
 using AssuranceService.Api.ExceptionHandling;
 using AssuranceService.Application;
 using AssuranceService.Application.Assurances.Commands;
@@ -19,6 +20,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
 using System.Linq.Expressions;
+using System.Net.Http.Json;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -31,6 +33,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 
 // Layers
 builder.Services.AddApplication();
+builder.Services.AddSingleton<AssuranceCertificatePdf>();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // Gestion centralisÃ©e des erreurs â€” ordre important : du plus spÃ©cifique au plus gÃ©nÃ©ral
@@ -78,6 +81,7 @@ app.MapGet("/", () => Results.Ok(new { message = "Le service assurance fonctionn
 
 // API v1 endpoints avec prÃ©fixe /api/v1/
 var api = app.MapGroup("/api/v1");
+api.MapAssurancePdfEndpoints();
 
 // Assurances endpoints
 api.MapPost("/assurances", async (CreateAssuranceCommand cmd, IMediator mediator) =>
@@ -206,7 +210,7 @@ api.MapGet("/assurances/dossiers-eligibles", async (
     var dossiers = await declarationClient.GetDossiersAsync(cancellationToken);
     var accessibleDossiers = dossiers
         .Where(dossier => dossier.Etat == 50)
-        .Where(dossier => string.Equals(dossier.Regime?.Trim(), "DI", StringComparison.OrdinalIgnoreCase))
+        .Where(dossier => IsInsurableDeclarationRegime(dossier.Regime))
         .Where(dossier => string.Equals(NormalizeCode(dossier.OCRE), organisation, StringComparison.OrdinalIgnoreCase)
                           || string.Equals(NormalizeCode(dossier.Transitaire), organisation, StringComparison.OrdinalIgnoreCase))
         .ToArray();
@@ -273,15 +277,237 @@ api.MapGet("/assurances/dossiers-eligibles", async (
     .WithName("GetEligibleDossiersForAssurance")
     .WithTags("Assurances");
 
-api.MapGet("/assurances", async (ICurrentUserService currentUser, IMediator mediator, string? search) =>
+api.MapGet("/assurances", async (ICurrentUserService currentUser, IMediator mediator, string? search, int page = 1, int perPage = 10) =>
 {
     // IdentitÃ© de l'organisation connectÃ©e : fournie par la Gateway (X-Organisation-Code / X-Organisation-Type), pas saisie par l'utilisateur
     var result = await mediator.Send(new GetAllAssurancesQuery(
         Search: search,
         OrganisationCode: string.IsNullOrWhiteSpace(currentUser.OrganisationCode) ? null : currentUser.OrganisationCode,
-        OrganisationType: string.IsNullOrWhiteSpace(currentUser.OrganisationType) ? null : currentUser.OrganisationType));
+        OrganisationType: string.IsNullOrWhiteSpace(currentUser.OrganisationType) ? null : currentUser.OrganisationType,
+        Page: page,
+        PerPage: perPage));
     return Results.Ok(result);
 });
+
+api.MapGet("/assurances/ouvertes", async (
+    ICurrentUserService currentUser,
+    AssuranceDbContext db,
+    string? search,
+    CancellationToken cancellationToken) =>
+{
+    var organisation = NormalizeCode(currentUser.OrganisationCode);
+    var organisationType = NormalizeCode(currentUser.OrganisationType);
+
+    var query = db.Assurances
+        .AsNoTracking()
+        .Where(assurance => assurance.Etat == StatutAssuranceCodes.Valide
+                            || assurance.Etat == StatutAssuranceCodes.OldValide);
+
+    if (!string.IsNullOrWhiteSpace(organisation))
+    {
+        if (organisationType == TypePartenaireCodes.Assureur)
+            query = query.Where(assurance => assurance.Partenaire == organisation || assurance.OCRE == organisation);
+        else if (TypePartenaireCodes.Intermediaires.Contains(organisationType))
+            query = query.Where(assurance => assurance.Intermediaire == organisation || assurance.OCRE == organisation);
+        else if (organisationType == TypePartenaireCodes.Partenaire)
+            query = query.Where(assurance =>
+                assurance.Partenaire == organisation ||
+                assurance.Intermediaire == organisation ||
+                assurance.OCRE == organisation ||
+                assurance.PCRE == organisation);
+        else
+            query = query.Where(assurance => assurance.OCRE == organisation || assurance.PCRE == organisation);
+    }
+
+    if (!string.IsNullOrWhiteSpace(search))
+    {
+        var term = search.Trim();
+        query = query.Where(assurance =>
+            assurance.NumeroAFI.Contains(term) ||
+            (assurance.NoPolice != null && assurance.NoPolice.Contains(term)) ||
+            (assurance.NumeroCert != null && assurance.NumeroCert.Contains(term)) ||
+            (assurance.NoFacture != null && assurance.NoFacture.Contains(term)) ||
+            assurance.ImportateurNom.Contains(term) ||
+            assurance.ImportateurNIU.Contains(term));
+    }
+
+    var result = await query
+        .OrderByDescending(assurance => assurance.ModifierLe ?? assurance.CreerLe)
+        .Take(20)
+        .Select(assurance => new
+        {
+            assurance.Id,
+            assurance.NumeroAFI,
+            assurance.NoPolice,
+            assurance.NumeroCert,
+            assurance.NoFacture,
+            assurance.ImportateurNom,
+            assurance.ImportateurNIU,
+            Statut = assurance.Etat,
+            assurance.ModeDeTransport,
+            assurance.TypePartenaire,
+            assurance.Partenaire,
+            assurance.Intermediaire,
+            assurance.OCRE,
+            ValeurXAFTotale = assurance.Lignes.Sum(ligne => ligne.ValeurXAF ?? 0m),
+            ValeurDeviseTotale = assurance.Lignes.Sum(ligne => ligne.ValeurDevise ?? 0m),
+            MasseBruteTotale = assurance.Lignes.Sum(ligne => ligne.MasseBrute ?? 0m),
+            MasseNetteTotale = assurance.Lignes.Sum(ligne => ligne.MasseNette ?? 0m),
+            VolumeTotal = assurance.Lignes.Sum(ligne => ligne.Volume ?? 0m),
+            Devise = assurance.Lignes.Select(ligne => ligne.Devise).FirstOrDefault(),
+            assurance.CreerLe
+        })
+        .ToListAsync(cancellationToken);
+
+    return Results.Ok(result);
+})
+    .WithName("GetOpenAssurancesForTransport")
+    .WithTags("Assurances");
+
+// Projection technique réservée au service Transport. Les données de
+// AssuranceTransportSources ne sont pas incluses dans les DTO publics Assurance.
+api.MapGet("/assurances/transport-source/{assuranceReference}", async (
+    string assuranceReference,
+    ICurrentUserService currentUser,
+    AssuranceDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    var reference = assuranceReference.Trim();
+    if (string.IsNullOrWhiteSpace(reference))
+        return Results.BadRequest(new { message = "Le numero de l'Assurance est obligatoire." });
+
+    var organisation = NormalizeCode(currentUser.OrganisationCode);
+    var organisationType = NormalizeCode(currentUser.OrganisationType);
+    var query = db.Assurances
+        .AsNoTracking()
+        .Where(assurance => assurance.Etat == StatutAssuranceCodes.Valide
+                            || assurance.Etat == StatutAssuranceCodes.OldValide);
+
+    if (Guid.TryParse(reference, out var assuranceId))
+        query = query.Where(assurance => assurance.Id == assuranceId);
+    else
+        query = query.Where(assurance => assurance.NoPolice == reference || assurance.NumeroAFI == reference);
+
+    if (!string.IsNullOrWhiteSpace(organisation))
+    {
+        if (organisationType == TypePartenaireCodes.Assureur)
+            query = query.Where(assurance => assurance.Partenaire == organisation || assurance.OCRE == organisation);
+        else if (TypePartenaireCodes.Intermediaires.Contains(organisationType))
+            query = query.Where(assurance => assurance.Intermediaire == organisation || assurance.OCRE == organisation);
+        else if (organisationType == TypePartenaireCodes.Partenaire)
+            query = query.Where(assurance =>
+                assurance.Partenaire == organisation ||
+                assurance.Intermediaire == organisation ||
+                assurance.OCRE == organisation ||
+                assurance.PCRE == organisation);
+        else
+            query = query.Where(assurance => assurance.OCRE == organisation || assurance.PCRE == organisation);
+    }
+
+    var result = await query.Select(assurance => new
+    {
+        ID = assurance.Id,
+        assurance.NoPolice,
+        assurance.NumeroCert,
+        assurance.NoFacture,
+        Assureur = assurance.Partenaire,
+        assurance.Intermediaire,
+        assurance.TypePartenaire,
+        assurance.ImportateurNom,
+        assurance.ImportateurNIU,
+        assurance.ModeDeTransport,
+        Statut = assurance.Etat,
+        assurance.OCRE,
+        assurance.CreerLe,
+        ValeurXAFTotale = assurance.Lignes.Sum(ligne => ligne.ValeurXAF ?? 0m),
+        ValeurDeviseTotale = assurance.Lignes.Sum(ligne => ligne.ValeurDevise ?? 0m),
+        NomTransporteur = assurance.Voyage == null ? null : assurance.Voyage.NomTransporteur,
+        NomNavire = assurance.Voyage == null
+            ? null
+            : assurance.Voyage.Maritime != null
+                ? assurance.Voyage.Maritime.NomNavire
+                : assurance.Voyage.Fluvial != null ? assurance.Voyage.Fluvial.NomNavire : null,
+        NumeroBL = assurance.Voyage != null && assurance.Voyage.Maritime != null
+            ? assurance.Voyage.Maritime.NumeroBL
+            : null,
+        NumeroLTA = assurance.Voyage != null && assurance.Voyage.Aerien != null
+            ? assurance.Voyage.Aerien.NumeroLTA
+            : null,
+        NumeroLV = assurance.Voyage != null && assurance.Voyage.Routier != null
+            ? assurance.Voyage.Routier.NumeroLV
+            : null,
+        PortEmbarquementCode = assurance.Voyage != null && assurance.Voyage.Maritime != null
+            ? assurance.Voyage.Maritime.PortEmbarquementCode
+            : null,
+        PortDebarquementCode = assurance.Voyage != null && assurance.Voyage.Maritime != null
+            ? assurance.Voyage.Maritime.PortDebarquementCode
+            : null,
+        AeroportEmbarquementCode = assurance.Voyage != null && assurance.Voyage.Aerien != null
+            ? assurance.Voyage.Aerien.AeroportEmbarquementCode
+            : null,
+        AeroportDebarquementCode = assurance.Voyage != null && assurance.Voyage.Aerien != null
+            ? assurance.Voyage.Aerien.AeroportDebarquementCode
+            : null,
+        RouteNationaleCode = assurance.Voyage != null && assurance.Voyage.Routier != null
+            ? assurance.Voyage.Routier.RouteNationaleCode
+            : null,
+        FleuveEmbarquementCode = assurance.Voyage != null && assurance.Voyage.Fluvial != null
+            ? assurance.Voyage.Fluvial.PortEmbarquementCode
+            : null,
+        FleuveDebarquementCode = assurance.Voyage != null && assurance.Voyage.Fluvial != null
+            ? assurance.Voyage.Fluvial.PortDebarquementCode
+            : null,
+        Declarations = assurance.Declarations.Select(item => new
+        {
+            item.DeclarationId,
+            item.NumeroDI
+        }),
+        Lignes = assurance.Lignes.OrderBy(item => item.NoLigne).Select(item => new
+        {
+            item.Id,
+            item.DeclarationId,
+            item.SourceCommandeId,
+            item.NoLigne,
+            item.PositionTarifaire,
+            item.Designation,
+            item.Marque,
+            item.Colisage,
+            item.MasseBrute,
+            item.MasseNette,
+            item.Volume,
+            item.Quantite,
+            item.PrixUnitaire,
+            item.ValeurDevise,
+            ValeurXAF = item.ValeurXAF,
+            item.Devise,
+            item.UniteStatistique,
+            item.PaysOrigine,
+            item.EstPartielle
+        }),
+        TransportSources = assurance.TransportSources.OrderBy(item => item.CreerLe).Select(item => new
+        {
+            item.DeclarationId,
+            item.SourceCommandeId,
+            item.Incoterm,
+            item.Devise,
+            item.PaysDebarquement,
+            item.PaysDestination,
+            item.DestinationFinale,
+            item.BureauDouane,
+            item.UniteDeChargement,
+            item.FretDevise,
+            item.FretFCFA,
+            item.AssuranceDevise,
+            item.AssuranceFCFA,
+            item.AutresChargesDevise,
+            item.AutresChargesFCFA
+        })
+    }).SingleOrDefaultAsync(cancellationToken);
+
+    return result is null ? Results.NotFound() : Results.Ok(result);
+})
+    .WithName("GetAssuranceTransportSource")
+    .WithTags("Internal");
 
 api.MapGet("/assurances/assurancelist", async (
     ICurrentUserService currentUser,
@@ -384,11 +610,219 @@ api.MapPost("/assurances/{id:guid}/signer", async (Guid id, SignerAssuranceReque
     return Results.NoContent();
 });
 
-api.MapDelete("/assurances/{id:guid}", async (Guid id, IMediator mediator) =>
+api.MapDelete("/assurances/{id:guid}", (Guid id, HttpContext httpContext) =>
 {
-    await mediator.Send(new DeleteAssuranceCommand(id));
-    return Results.NoContent();
+    if (!IsAdministrator(httpContext))
+    {
+        return Results.Forbid();
+    }
+
+    return Results.Conflict(new
+    {
+        message = $"Utilisez /api/v1/admin/assurances/{id}/complete afin de verifier que l'Assurance n'est pas consommee."
+    });
 });
+
+api.MapGet("/admin/declarations/{declarationId:guid}/consumption", async (
+    Guid declarationId,
+    HttpContext httpContext,
+    AssuranceDbContext db,
+    CancellationToken cancellationToken) =>
+{
+    if (!IsAdministrator(httpContext))
+    {
+        return Results.Forbid();
+    }
+
+    var assurances = await db.AssuranceDeclarations
+        .AsNoTracking()
+        .Where(item => item.DeclarationId == declarationId)
+        .Select(item => new
+        {
+            item.Assurance.Id,
+            item.Assurance.NumeroAFI,
+            item.Assurance.NoPolice
+        })
+        .Union(db.AssuranceTransportSources
+            .AsNoTracking()
+            .Where(item => item.DeclarationId == declarationId)
+            .Select(item => new
+            {
+                item.Assurance.Id,
+                item.Assurance.NumeroAFI,
+                item.Assurance.NoPolice
+            }))
+        .Distinct()
+        .ToListAsync(cancellationToken);
+
+    return Results.Ok(new
+    {
+        consumed = assurances.Count > 0,
+        declarationId,
+        assurances
+    });
+})
+    .WithName("AdminGetDeclarationAssuranceConsumption")
+    .WithTags("Administration");
+
+api.MapDelete("/admin/assurances/{reference}/complete", async (
+    string reference,
+    HttpContext httpContext,
+    AssuranceDbContext db,
+    IHttpClientFactory httpClientFactory,
+    IConfiguration configuration,
+    CancellationToken cancellationToken) =>
+{
+    if (!IsAdministrator(httpContext))
+    {
+        return Results.Forbid();
+    }
+
+    var normalizedReference = reference.Trim();
+    var assurance = Guid.TryParse(normalizedReference, out var assuranceId)
+        ? await db.Assurances.AsNoTracking()
+            .Where(item => item.Id == assuranceId)
+            .Select(item => new { item.Id, item.NumeroAFI, item.NoPolice })
+            .FirstOrDefaultAsync(cancellationToken)
+        : await db.Assurances.AsNoTracking()
+            .Where(item => item.NoPolice == normalizedReference || item.NumeroAFI == normalizedReference)
+            .Select(item => new { item.Id, item.NumeroAFI, item.NoPolice })
+            .FirstOrDefaultAsync(cancellationToken);
+
+    if (assurance is null)
+    {
+        return Results.NotFound(new { message = $"Assurance introuvable : {normalizedReference}" });
+    }
+
+    if (!string.IsNullOrWhiteSpace(assurance.NoPolice))
+    {
+        var transportBaseUrl = (configuration["TransportImportService:BaseUrl"]
+            ?? "http://transportservice:8080/api/v1").TrimEnd('/');
+        using var consumptionRequest = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"{transportBaseUrl}/admin/assurances/{Uri.EscapeDataString(assurance.NoPolice)}/consumption");
+        ForwardIdentityHeaders(httpContext, consumptionRequest);
+
+        HttpResponseMessage consumptionResponse;
+        try
+        {
+            consumptionResponse = await httpClientFactory.CreateClient()
+                .SendAsync(consumptionRequest, cancellationToken);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Verification du TI impossible",
+                detail: "La suppression est bloquee car le service Transport est indisponible.");
+        }
+
+        using (consumptionResponse)
+        {
+            if (!consumptionResponse.IsSuccessStatusCode)
+            {
+                return Results.Problem(
+                    statusCode: StatusCodes.Status503ServiceUnavailable,
+                    title: "Verification du TI impossible",
+                    detail: $"La suppression est bloquee car le service Transport a repondu {(int)consumptionResponse.StatusCode}.");
+            }
+
+            var consumption = await consumptionResponse.Content.ReadFromJsonAsync<ConsumptionResponse>(cancellationToken);
+            if (consumption?.Consumed == true)
+            {
+                return Results.Conflict(new
+                {
+                    message = "Suppression impossible : cette Assurance est deja consommee par un TI.",
+                    assurance = assurance.NoPolice,
+                    consumers = consumption.Transports
+                });
+            }
+        }
+    }
+
+    Dictionary<string, int>? deletedTables = null;
+    var strategy = db.Database.CreateExecutionStrategy();
+
+    await strategy.ExecuteAsync(async () =>
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var counts = new Dictionary<string, int>();
+        var voyageIds = db.Voyages
+            .Where(item => item.AssuranceId == assurance.Id)
+            .Select(item => item.Id);
+        var avenantIds = db.Avenants
+            .Where(item => item.AssuranceId == assurance.Id)
+            .Select(item => item.Id);
+        var documentIds = db.Documents
+            .Where(item => item.AssuranceId == assurance.Id)
+            .Select(item => item.Id);
+
+        counts["Commentaires"] = await db.Commentaires
+            .Where(item => item.DocumentId == assurance.Id
+                           || avenantIds.Contains(item.DocumentId)
+                           || documentIds.Contains(item.DocumentId))
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["AssuranceProcessStates"] = await db.AssuranceProcessStates
+            .Where(item => item.AssuranceId == assurance.Id || item.CorrelationId == assurance.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["Historiques"] = await db.Historiques
+            .Where(item => item.AssuranceId == assurance.Id || avenantIds.Contains(item.AvenantId))
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["Avenants"] = await db.Avenants
+            .Where(item => item.AssuranceId == assurance.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["Aeriens"] = await db.Aeriens
+            .Where(item => voyageIds.Contains(item.VoyageId))
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["Maritimes"] = await db.Maritimes
+            .Where(item => voyageIds.Contains(item.VoyageId))
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["Routiers"] = await db.Routiers
+            .Where(item => voyageIds.Contains(item.VoyageId))
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["Fluviaux"] = await db.Fluviaux
+            .Where(item => voyageIds.Contains(item.VoyageId))
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["Voyages"] = await db.Voyages
+            .Where(item => item.AssuranceId == assurance.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["AssuranceLignes"] = await db.AssuranceLignes
+            .Where(item => item.AssuranceId == assurance.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["AssuranceDeclarations"] = await db.AssuranceDeclarations
+            .Where(item => item.AssuranceId == assurance.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["AssuranceTransportSources"] = await db.AssuranceTransportSources
+            .Where(item => item.AssuranceId == assurance.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["Primes"] = await db.Primes
+            .Where(item => item.AssuranceId == assurance.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["VisaAssurances"] = await db.VisaAssurances
+            .Where(item => item.AssuranceId == assurance.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["Documents"] = await db.Documents
+            .Where(item => item.AssuranceId == assurance.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+        counts["Assurances"] = await db.Assurances
+            .Where(item => item.Id == assurance.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        deletedTables = counts;
+    });
+
+    return Results.Ok(new
+    {
+        message = "Assurance complete supprimee.",
+        id = assurance.Id,
+        numeroAFI = assurance.NumeroAFI,
+        assurance = assurance.NoPolice,
+        tables = deletedTables
+    });
+})
+    .WithName("AdminDeleteCompleteAssurance")
+    .WithTags("Administration");
 
 api.MapPost("/assurances/{id:guid}/start-process", async (Guid id, IMediator mediator) =>
 {
@@ -485,55 +919,102 @@ api.MapDelete("/garanties/{id:guid}", async (Guid id, IMediator mediator) =>
 });
 
 // Documents (fichiers stockÃ©s dans MinIO)
-api.MapPost("/assurances/{assuranceId:guid}/documents", async (Guid assuranceId, HttpContext httpContext, IObjectStorageService storage, IDocumentRepository docRepo, IConfiguration config, AssuranceService.Infrastructure.Data.AssuranceDbContext db) =>
+api.MapPost("/assurances/{assuranceId:guid}/documents", async (Guid assuranceId, HttpContext httpContext, IObjectStorageService storage, IDocumentRepository docRepo, IConfiguration config, AssuranceService.Infrastructure.Data.AssuranceDbContext db, CancellationToken cancellationToken) =>
 {
-    var assurance = await db.Assurances.FindAsync(assuranceId);
+    var assurance = await db.Assurances.FindAsync([assuranceId], cancellationToken);
     if (assurance == null) return Results.NotFound();
-    var file = httpContext.Request.Form.Files.FirstOrDefault();
+
+    var form = await httpContext.Request.ReadFormAsync(cancellationToken);
+    var file = form.Files.FirstOrDefault();
     if (file == null || file.Length == 0) return Results.BadRequest(new { error = "Aucun fichier fourni." });
-    var requestedType = httpContext.Request.Form["typeDocument"].FirstOrDefault()?.Trim().ToUpperInvariant();
+
+    const long maxDocumentSizeBytes = 4 * 1024 * 1024;
+    if (file.Length > maxDocumentSizeBytes)
+        return Results.BadRequest(new { error = "Fichier trop volumineux. Taille maximale autorisee : 4 Mo." });
+
+    var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pdf", ".jpeg", ".jpg", ".png"
+    };
+    var allowedContentTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "application/pdf", "image/jpeg", "image/png"
+    };
+    var extension = Path.GetExtension(file.FileName);
+    if (string.IsNullOrWhiteSpace(extension) || !allowedExtensions.Contains(extension))
+        return Results.BadRequest(new { error = "Extension de fichier non autorisee. Formats acceptes : pdf, jpeg, jpg, png." });
+    if (!string.IsNullOrWhiteSpace(file.ContentType) && !allowedContentTypes.Contains(file.ContentType))
+        return Results.BadRequest(new { error = "Type de fichier non autorise. Formats acceptes : pdf, jpeg, jpg, png." });
+
+    var documentId = Guid.NewGuid();
+    var safeFileName = Path.GetFileName(file.FileName);
+    var requestedType = form["typeDocument"].FirstOrDefault()?.Trim().ToUpperInvariant();
     var typeDocument = string.IsNullOrWhiteSpace(requestedType) ? "PIECE_ASSURANCE" : requestedType;
     if (typeDocument.Length > 50 || typeDocument.Any(character => !char.IsLetterOrDigit(character) && character != '_'))
         return Results.BadRequest(new { error = "Le type de document est invalide." });
-    var bucketName = config["MinIO:BucketName"] ?? "assurances";
-    await storage.EnsureBucketExistsAsync(bucketName);
-    var objectKey = $"assurances/{assuranceId}/{Guid.NewGuid():N}_{file.FileName}";
+    var rawDate = form["date"].FirstOrDefault()?.Trim();
+    var documentDate = DateTime.UtcNow;
+    if (!string.IsNullOrWhiteSpace(rawDate))
+    {
+        if (!DateTimeOffset.TryParse(rawDate, out var parsedDate))
+            return Results.BadRequest(new { error = "La date du document est invalide." });
+        documentDate = parsedDate.UtcDateTime;
+    }
+    var reference = form["reference"].FirstOrDefault()?.Trim();
+    if (string.IsNullOrWhiteSpace(reference))
+        reference = $"DOC-{documentId:N}";
+    if (reference.Length > 100)
+        return Results.BadRequest(new { error = "La référence ne peut pas dépasser 100 caractères." });
+    var description = form["description"].FirstOrDefault()?.Trim();
+    if (string.IsNullOrWhiteSpace(description))
+        description = safeFileName;
+    if (description.Length > 255)
+        return Results.BadRequest(new { error = "La description ne peut pas dépasser 255 caractères." });
+    var bucketName = config["MinIO:DocumentsBucketName"] ?? config["MinIO:BucketName"] ?? "ms-documents";
+    await storage.EnsureBucketExistsAsync(bucketName, cancellationToken);
+    var objectKey = $"assurance/assurances/{assuranceId}/{Guid.NewGuid():N}_{safeFileName}";
     await using var stream = file.OpenReadStream();
-    await storage.UploadAsync(bucketName, objectKey, stream, file.ContentType);
-    var accessUrl = await storage.GetPresignedUrlAsync(bucketName, objectKey, 3600, false);
+    await storage.UploadAsync(bucketName, objectKey, stream, file.ContentType, cancellationToken);
     var document = new Document
     {
-        Id = Guid.NewGuid(),
+        Id = documentId,
         AssuranceId = assuranceId,
+        Date = documentDate,
+        Reference = reference,
         TypeDocument = typeDocument,
-        Description = file.FileName,
+        Description = description,
         DocumentUrl = objectKey,
         ContentType = file.ContentType,
         Taille = file.Length,
-        CreerLe = DateTime.UtcNow
+        CreerLe = DateTime.UtcNow,
+        ModifierLe = DateTime.UtcNow
     };
-    await docRepo.AddAsync(document);
-    return Results.Created($"/api/v1/assurances/{assuranceId}/documents/{document.Id}", new { id = document.Id, document.TypeDocument, fileName = document.Description, accessUrl = accessUrl });
+    await docRepo.AddAsync(document, cancellationToken);
+    return Results.Created($"/api/v1/assurances/{assuranceId}/documents/{document.Id}", new
+    {
+        id = document.Id,
+        document.AssuranceId,
+        document.Date,
+        document.Reference,
+        document.TypeDocument,
+        document.Description,
+        document.ContentType,
+        fileSize = document.Taille,
+        document.CreerLe
+    });
 }).WithTags("Documents").DisableAntiforgery();
 
 api.MapGet("/assurances/{assuranceId:guid}/documents", async (Guid assuranceId, IDocumentRepository docRepo, IObjectStorageService storage, IConfiguration config) =>
 {
     var list = await docRepo.GetByAssuranceIdAsync(assuranceId);
-    var bucketName = config["MinIO:BucketName"] ?? "assurances";
-    var dtos = new List<object>();
-    foreach (var d in list)
-    {
-        var url = await storage.GetPresignedUrlAsync(bucketName, d.DocumentUrl, 3600, false);
-        dtos.Add(new { d.Id, d.TypeDocument, d.Description, d.ContentType, d.Taille, d.CreerLe, accessUrl = url });
-    }
-    return Results.Ok(dtos);
+    return Results.Ok(list.Select(d => new { d.Id, d.Date, d.Reference, d.TypeDocument, d.Description, d.ContentType, fileSize = d.Taille, d.CreerLe }));
 }).WithTags("Documents");
 
 api.MapGet("/assurances/{assuranceId:guid}/documents/{documentId:guid}/download", async (Guid assuranceId, Guid documentId, IDocumentRepository docRepo, IObjectStorageService storage, IConfiguration config) =>
 {
     var doc = await docRepo.GetByIdAsync(documentId);
     if (doc == null || doc.AssuranceId != assuranceId) return Results.NotFound();
-    var bucketName = config["MinIO:BucketName"] ?? "assurances";
+    var bucketName = config["MinIO:DocumentsBucketName"] ?? config["MinIO:BucketName"] ?? "ms-documents";
     var stream = await storage.GetObjectAsync(bucketName, doc.DocumentUrl);
     var contentType = string.IsNullOrWhiteSpace(doc.ContentType)
         ? "application/octet-stream"
@@ -549,7 +1030,7 @@ api.MapDelete("/assurances/{assuranceId:guid}/documents/{documentId:guid}", asyn
 {
     var doc = await docRepo.GetByIdAsync(documentId);
     if (doc == null || doc.AssuranceId != assuranceId) return Results.NotFound();
-    var bucketName = config["MinIO:BucketName"] ?? "assurances";
+    var bucketName = config["MinIO:DocumentsBucketName"] ?? config["MinIO:BucketName"] ?? "ms-documents";
     await storage.DeleteAsync(bucketName, doc.DocumentUrl);
     await docRepo.DeleteAsync(documentId);
     return Results.NoContent();
@@ -560,6 +1041,45 @@ api.MapDelete("/assurances/{assuranceId:guid}/documents/{documentId:guid}", asyn
 static int ClampReferentielTake(int take)
 {
     return Math.Clamp(take <= 0 ? 10 : take, 1, 50);
+}
+
+static bool IsAdministrator(HttpContext context)
+{
+    var roles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    var forwardedRoles = context.Request.Headers["X-User-Roles"].FirstOrDefault();
+    if (!string.IsNullOrWhiteSpace(forwardedRoles))
+    {
+        foreach (var role in forwardedRoles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            roles.Add(role);
+        }
+    }
+
+    foreach (var claim in context.User.Claims.Where(claim =>
+                 claim.Type == System.Security.Claims.ClaimTypes.Role || claim.Type is "role" or "roles"))
+    {
+        if (!string.IsNullOrWhiteSpace(claim.Value))
+        {
+            roles.Add(claim.Value.Trim());
+        }
+    }
+
+    return roles.Contains("Admin");
+}
+
+static void ForwardIdentityHeaders(HttpContext source, HttpRequestMessage destination)
+{
+    foreach (var headerName in new[]
+             {
+                 "X-User-Code", "X-User-Name", "X-User-Roles", "X-User-Permissions",
+                 "X-Organisation-Code", "X-Organisation-Name", "X-Organisation-Type", "X-Auth-Method"
+             })
+    {
+        if (source.Request.Headers.TryGetValue(headerName, out var values))
+        {
+            destination.Headers.TryAddWithoutValidation(headerName, values.ToArray());
+        }
+    }
 }
 
 static IQueryable<T> ApplyReferentielSearch<T>(IQueryable<T> query, string? search)
@@ -730,6 +1250,12 @@ static string NormalizeCode(string? value)
     return value?.Trim().ToUpperInvariant() ?? string.Empty;
 }
 
+static bool IsInsurableDeclarationRegime(string? regime)
+{
+    var normalized = NormalizeCode(regime);
+    return normalized is "DI" or "ASI";
+}
+
 static decimal? RemainingAmount(decimal? sourceAmount, decimal consumedAmount)
 {
     return sourceAmount.HasValue
@@ -749,6 +1275,10 @@ static bool HasInsurableRemainingAmount(DeclarationLigneCommandeSource line)
         line.ValeurFCFA
     }.Any(value => value > 0m);
 }
+
+public sealed record ConsumptionResponse(
+    bool Consumed,
+    System.Text.Json.JsonElement Transports);
 
 public sealed record AssuranceVisaListItem(
     AssuranceDto Assurance,

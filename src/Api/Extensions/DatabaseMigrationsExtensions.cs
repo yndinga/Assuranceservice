@@ -412,12 +412,29 @@ public static class DatabaseMigrationsExtensions
 
             IF OBJECT_ID(N'[dbo].[Documents]', N'U') IS NOT NULL
             BEGIN
+                IF COL_LENGTH(N'dbo.Documents', N'Date') IS NULL
+                    ALTER TABLE [dbo].[Documents] ADD [Date] datetime2(0) NULL;
+                IF COL_LENGTH(N'dbo.Documents', N'Reference') IS NULL
+                    ALTER TABLE [dbo].[Documents] ADD [Reference] nvarchar(100) NULL;
                 IF COL_LENGTH(N'dbo.Documents', N'TypeDocument') IS NULL
                     ALTER TABLE [dbo].[Documents] ADD [TypeDocument] nvarchar(50) NOT NULL CONSTRAINT [DF_Documents_TypeDocument] DEFAULT N'PIECE_ASSURANCE';
 
-                UPDATE [dbo].[Documents]
-                SET [TypeDocument] = N'FACTURE_DI'
-                WHERE [Description] LIKE N'Facture DI %';
+                -- Exécution dynamique obligatoire : les colonnes peuvent avoir été ajoutées
+                -- juste au-dessus et SQL Server compile autrement tout le lot trop tôt.
+                EXEC sys.sp_executesql N'
+                    UPDATE [dbo].[Documents]
+                    SET [Date] = COALESCE([Date], [CreerLe], SYSUTCDATETIME()),
+                        [Reference] = COALESCE(NULLIF(LTRIM(RTRIM([Reference])), N''''), CONCAT(N''DOC-'', REPLACE(CONVERT(nvarchar(36), [Id]), N''-'', N'''')));';
+
+                IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'[dbo].[Documents]') AND name = N'Date' AND is_nullable = 1)
+                    EXEC sys.sp_executesql N'ALTER TABLE [dbo].[Documents] ALTER COLUMN [Date] datetime2(0) NOT NULL;';
+                IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'[dbo].[Documents]') AND name = N'Reference' AND is_nullable = 1)
+                    EXEC sys.sp_executesql N'ALTER TABLE [dbo].[Documents] ALTER COLUMN [Reference] nvarchar(100) NOT NULL;';
+
+                EXEC sys.sp_executesql N'
+                    UPDATE [dbo].[Documents]
+                    SET [TypeDocument] = N''FACTURE_DI''
+                    WHERE [Description] LIKE N''Facture DI %'';';
             END
 
             IF OBJECT_ID(N'[dbo].[VisaAssurances]', N'U') IS NOT NULL

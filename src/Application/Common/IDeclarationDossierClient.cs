@@ -29,15 +29,23 @@ public sealed record DeclarationCommandeSource
     public Guid DossierId { get; init; }
     public string? NoFacture { get; init; }
     public string? Intitule { get; init; }
+    public string? Incoterm { get; init; }
     public string? Devise { get; init; }
     public string? PaysProvenance { get; init; }
     public string? PaysEmbarquement { get; init; }
     public string? PaysDestination { get; init; }
     public string? PaysDebarquement { get; init; }
+    public string? DestinationFinale { get; init; }
+    public string? BureauDouane { get; init; }
+    public string? UniteDeChargement { get; init; }
     public decimal? ValeurDevise { get; init; }
     public decimal? ValeurFCFA { get; init; }
     public decimal? AssuranceDevise { get; init; }
     public decimal? AssuranceFCFA { get; init; }
+    public decimal? FretDevise { get; init; }
+    public decimal? FretFCFA { get; init; }
+    public decimal? AutresChargesDevise { get; init; }
+    public decimal? AutresChargesFCFA { get; init; }
     public decimal? MasseBrute { get; init; }
     public decimal? MasseNette { get; init; }
     public decimal? Volume { get; init; }

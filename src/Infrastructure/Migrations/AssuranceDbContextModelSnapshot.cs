@@ -417,6 +417,98 @@ namespace AssuranceService.Infrastructure.Migrations
                     b.ToTable("AssuranceLignes", (string)null);
                 });
 
+            modelBuilder.Entity("AssuranceService.Domain.Models.AssuranceTransportSource", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("Id");
+
+                    b.Property<Guid>("AssuranceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("AssuranceDevise")
+                        .HasPrecision(18, 5)
+                        .HasColumnType("decimal(18,5)");
+
+                    b.Property<decimal?>("AssuranceFCFA")
+                        .HasPrecision(18, 5)
+                        .HasColumnType("decimal(18,5)");
+
+                    b.Property<decimal?>("AutresChargesDevise")
+                        .HasPrecision(18, 5)
+                        .HasColumnType("decimal(18,5)");
+
+                    b.Property<decimal?>("AutresChargesFCFA")
+                        .HasPrecision(18, 5)
+                        .HasColumnType("decimal(18,5)");
+
+                    b.Property<string>("BureauDouane")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime>("CreerLe")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreerPar")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("DeclarationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("DestinationFinale")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("Devise")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<decimal?>("FretDevise")
+                        .HasPrecision(18, 5)
+                        .HasColumnType("decimal(18,5)");
+
+                    b.Property<decimal?>("FretFCFA")
+                        .HasPrecision(18, 5)
+                        .HasColumnType("decimal(18,5)");
+
+                    b.Property<string>("Incoterm")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<DateTime?>("ModifierLe")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ModifierPar")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("PaysDebarquement")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("PaysDestination")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<Guid>("SourceCommandeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("UniteDeChargement")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeclarationId");
+
+                    b.HasIndex("SourceCommandeId");
+
+                    b.HasIndex("AssuranceId", "SourceCommandeId")
+                        .IsUnique();
+
+                    b.ToTable("AssuranceTransportSources", (string)null);
+                });
+
             modelBuilder.Entity("AssuranceService.Domain.Models.Avenant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -580,6 +672,9 @@ namespace AssuranceService.Infrastructure.Migrations
                     b.Property<string>("CreerPar")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("datetime2(0)");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -590,6 +685,11 @@ namespace AssuranceService.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)")
                         .HasColumnName("ObjectKey");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTime?>("ModifierLe")
                         .HasColumnType("datetime2");
@@ -1054,11 +1154,6 @@ namespace AssuranceService.Infrastructure.Migrations
 
                     b.Property<string>("ModifierPar")
                         .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("UsageUI")
-                        .IsRequired()
-                        .HasMaxLength(250)
-                        .HasColumnType("nvarchar(250)");
 
                     b.HasKey("Id");
 
@@ -1726,6 +1821,17 @@ namespace AssuranceService.Infrastructure.Migrations
                     b.Navigation("AssuranceDeclaration");
                 });
 
+            modelBuilder.Entity("AssuranceService.Domain.Models.AssuranceTransportSource", b =>
+                {
+                    b.HasOne("AssuranceService.Domain.Models.Assurance", "Assurance")
+                        .WithMany("TransportSources")
+                        .HasForeignKey("AssuranceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Assurance");
+                });
+
             modelBuilder.Entity("AssuranceService.Domain.Models.Avenant", b =>
                 {
                     b.HasOne("AssuranceService.Domain.Models.Assurance", "Assurance")
@@ -1841,6 +1947,8 @@ namespace AssuranceService.Infrastructure.Migrations
                     b.Navigation("Documents");
 
                     b.Navigation("Lignes");
+
+                    b.Navigation("TransportSources");
 
                     b.Navigation("Primes");
 

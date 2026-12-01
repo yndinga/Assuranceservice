@@ -14,6 +14,14 @@ public class Document : BaseModel
     public Guid AssuranceId { get; set; }
     public virtual Assurance? Assurance { get; set; }
 
+    /// <summary>Date métier du document.</summary>
+    public DateTime Date { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Référence métier unique ou externe du document.</summary>
+    [Required]
+    [MaxLength(100)]
+    public string Reference { get; set; } = string.Empty;
+
     /// <summary>Nature métier de la pièce : FACTURE_DI, POLICE, CERTIFICAT ou PIECE_ASSURANCE.</summary>
     [Required]
     [MaxLength(50)]

@@ -70,6 +70,12 @@ public class AssuranceRepository : IAssuranceRepository
                 query = query.Where(a => a.Partenaire == organisationCode || a.OCRE == organisationCode);
             else if (TypePartenaireCodes.Intermediaires.Contains(organisationType ?? string.Empty))
                 query = query.Where(a => a.Intermediaire == organisationCode || a.OCRE == organisationCode);
+            else if (string.Equals(organisationType, TypePartenaireCodes.Partenaire, StringComparison.OrdinalIgnoreCase))
+                query = query.Where(a =>
+                    a.Partenaire == organisationCode ||
+                    a.Intermediaire == organisationCode ||
+                    a.OCRE == organisationCode ||
+                    a.PCRE == organisationCode);
             else
                 query = query.Where(a => a.OCRE == organisationCode || a.PCRE == organisationCode);
         }
@@ -81,11 +87,14 @@ public class AssuranceRepository : IAssuranceRepository
                 (a.ImportateurNom != null && a.ImportateurNom.Contains(term)) ||
                 (a.ImportateurNIU != null && a.ImportateurNIU.Contains(term)) ||
                 a.NumeroAFI.Contains(term) ||
+                a.OCRE.Contains(term) ||
+                a.PCRE.Contains(term) ||
+                (a.Voyage != null && a.Voyage.Maritime != null && a.Voyage.Maritime.NumeroBL != null && a.Voyage.Maritime.NumeroBL.Contains(term)) ||
                 (a.NoPolice != null && a.NoPolice.Contains(term)) ||
                 (a.NumeroCert != null && a.NumeroCert.Contains(term)));
         }
 
-        query = query.OrderByDescending(a => a.ModifierLe);
+        query = query.OrderByDescending(a => a.ModifierLe).ThenBy(a => a.Id);
 
         var totalCount = await query.CountAsync();
 

@@ -16,11 +16,11 @@ public sealed class CreateAssuranceFromDossiersValidator : AbstractValidator<Cre
             .Must(ids => ids.Distinct().Count() == ids.Count).WithMessage("Une DI ne peut être sélectionnée qu'une fois.");
 
         RuleFor(command => command.Lignes)
-            .NotEmpty().WithMessage("Au moins une ligne DI est requise.")
+            .NotEmpty().WithMessage("Au moins une ligne de declaration DI/ASI est requise.")
             .Must(lines => lines.All(line => line.DossierId != Guid.Empty && line.LigneDIId != Guid.Empty))
-            .WithMessage("Chaque ligne doit référencer une DI et une ligne DI valides.")
+            .WithMessage("Chaque ligne doit referencer une declaration DI/ASI et une ligne valides.")
             .Must(lines => lines.Select(line => line.LigneDIId).Distinct().Count() == lines.Count)
-            .WithMessage("Une ligne DI ne peut être sélectionnée qu'une fois.");
+            .WithMessage("Une ligne source ne peut etre selectionnee qu'une fois.");
 
         RuleFor(command => command)
             .Must(command => command.DossierIds.ToHashSet().SetEquals(command.Lignes.Select(line => line.DossierId)))

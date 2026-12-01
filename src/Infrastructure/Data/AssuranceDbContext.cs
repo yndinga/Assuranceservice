@@ -15,6 +15,7 @@ public class AssuranceDbContext : DbContext
     public DbSet<Assurance> Assurances => Set<Assurance>();
     public DbSet<AssuranceDeclaration> AssuranceDeclarations => Set<AssuranceDeclaration>();
     public DbSet<AssuranceLigne> AssuranceLignes => Set<AssuranceLigne>();
+    public DbSet<AssuranceTransportSource> AssuranceTransportSources => Set<AssuranceTransportSource>();
     public DbSet<Voyage> Voyages => Set<Voyage>();
     public DbSet<Prime> Primes => Set<Prime>();
     public DbSet<Garantie> Garanties => Set<Garantie>();
@@ -102,6 +103,7 @@ public class AssuranceDbContext : DbContext
         ConfigureAssurance(modelBuilder);
         ConfigureAssuranceDeclaration(modelBuilder);
         ConfigureAssuranceLigne(modelBuilder);
+        ConfigureAssuranceTransportSource(modelBuilder);
         ConfigureVoyage(modelBuilder);
         ConfigurePrime(modelBuilder);
         ConfigureGarantie(modelBuilder);
@@ -122,7 +124,6 @@ public class AssuranceDbContext : DbContext
             e.HasIndex(x => x.CodeEcran).IsUnique();
             e.Property(x => x.Libelle).HasMaxLength(150).IsRequired();
             e.Property(x => x.CodeEcran).HasMaxLength(20).IsRequired();
-            e.Property(x => x.UsageUI).HasMaxLength(250);
         });
 
         // RÃ©fÃ©rentiels
@@ -264,6 +265,36 @@ public class AssuranceDbContext : DbContext
                 .WithMany(declaration => declaration.Lignes)
                 .HasForeignKey(item => item.AssuranceDeclarationId)
                 .OnDelete(DeleteBehavior.NoAction);
+        });
+    }
+
+    private void ConfigureAssuranceTransportSource(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<AssuranceTransportSource>(entity =>
+        {
+            entity.ToTable("AssuranceTransportSources");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Incoterm).HasMaxLength(10);
+            entity.Property(item => item.Devise).HasMaxLength(50);
+            entity.Property(item => item.PaysDebarquement).HasMaxLength(50);
+            entity.Property(item => item.PaysDestination).HasMaxLength(50);
+            entity.Property(item => item.DestinationFinale).HasMaxLength(250);
+            entity.Property(item => item.BureauDouane).HasMaxLength(50);
+            entity.Property(item => item.UniteDeChargement).HasMaxLength(20);
+            entity.Property(item => item.FretDevise).HasPrecision(18, 5);
+            entity.Property(item => item.FretFCFA).HasPrecision(18, 5);
+            entity.Property(item => item.AssuranceDevise).HasPrecision(18, 5);
+            entity.Property(item => item.AssuranceFCFA).HasPrecision(18, 5);
+            entity.Property(item => item.AutresChargesDevise).HasPrecision(18, 5);
+            entity.Property(item => item.AutresChargesFCFA).HasPrecision(18, 5);
+            entity.HasIndex(item => item.DeclarationId);
+            entity.HasIndex(item => item.SourceCommandeId);
+            entity.HasIndex(item => new { item.AssuranceId, item.SourceCommandeId }).IsUnique();
+
+            entity.HasOne(item => item.Assurance)
+                .WithMany(assurance => assurance.TransportSources)
+                .HasForeignKey(item => item.AssuranceId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 
@@ -515,6 +546,8 @@ public class AssuranceDbContext : DbContext
         {
             entity.ToTable("Documents");
             entity.HasKey(d => d.Id);
+            entity.Property(d => d.Date).IsRequired().HasColumnType("datetime2(0)");
+            entity.Property(d => d.Reference).IsRequired().HasMaxLength(100);
             entity.Property(d => d.TypeDocument).IsRequired().HasMaxLength(50).HasDefaultValue("PIECE_ASSURANCE");
             entity.Property(d => d.Description).IsRequired().HasMaxLength(255);
             entity.Property(d => d.DocumentUrl).IsRequired().HasMaxLength(500);

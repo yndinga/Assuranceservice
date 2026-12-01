@@ -30,6 +30,9 @@ public record OrganisationDto
     public string Code { get; init; } = string.Empty;
     public string? Sigle { get; init; }
     public string Name { get; init; } = string.Empty;
+    public string? Adresse { get; init; }
+    public string? Email { get; init; }
+    public string? Telephone { get; init; }
 }
 
 
