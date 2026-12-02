@@ -13,7 +13,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace AssuranceService.Infrastructure.Messaging;
 
-public sealed class ReferentielInitialSyncHostedService : IHostedService
+public sealed class ReferentielInitialSyncHostedService : BackgroundService
 {
     public const string HttpClientName = "ReferentielService";
 
@@ -37,7 +37,27 @@ public sealed class ReferentielInitialSyncHostedService : IHostedService
         _logger = logger;
     }
 
-    public async Task StartAsync(CancellationToken cancellationToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        // On .NET 8, yield before doing any work so host startup never waits for sync.
+        await Task.Yield();
+        if (!_options.InitialSyncOnStartup) return;
+
+        try
+        {
+            await RunInitialSyncAsync(stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Synchronisation initiale du référentiel annulée.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Échec global de la synchronisation initiale du référentiel.");
+        }
+    }
+
+    private async Task RunInitialSyncAsync(CancellationToken cancellationToken)
     {
         if (!_options.InitialSyncOnStartup) return;
 
@@ -51,9 +71,10 @@ public sealed class ReferentielInitialSyncHostedService : IHostedService
 
         foreach (var entry in ReferentielSyncCatalog.All)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                var response = await http.GetAsync($"{baseUrl}/api/{entry.ApiRoute}", cancellationToken);
+                using var response = await http.GetAsync($"{baseUrl}/api/{entry.ApiRoute}", cancellationToken);
                 if (!response.IsSuccessStatusCode)
                 {
                     _logger.LogWarning("Sync {Route} ignorée : HTTP {Code}", entry.ApiRoute, (int)response.StatusCode);
@@ -71,14 +92,18 @@ public sealed class ReferentielInitialSyncHostedService : IHostedService
 
                 _logger.LogInformation("Sync {Route} : {Count} enregistrement(s)", entry.ApiRoute, count);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Échec sync {Route}", entry.ApiRoute);
             }
         }
-    }
 
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        _logger.LogInformation("Synchronisation initiale du référentiel terminée.");
+    }
 
     private void AddServiceBearerToken(HttpClient http)
     {
