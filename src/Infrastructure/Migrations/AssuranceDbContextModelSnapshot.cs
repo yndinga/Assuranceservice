@@ -203,11 +203,6 @@ namespace AssuranceService.Infrastructure.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
-                    b.Property<string>("NumeroAFI")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
                     b.Property<string>("NumeroCert")
                         .HasMaxLength(25)
                         .HasColumnType("nvarchar(250)");
@@ -245,9 +240,6 @@ namespace AssuranceService.Infrastructure.Migrations
                     b.HasIndex("NoPolice")
                         .IsUnique()
                         .HasFilter("[NoPolice] IS NOT NULL");
-
-                    b.HasIndex("NumeroAFI")
-                        .IsUnique();
 
                     b.HasIndex("NumeroCert")
                         .IsUnique()

@@ -2,6 +2,7 @@ using AssuranceService.Application.Assurances.Commands;
 using AssuranceService.Application.Common;
 using AssuranceService.Domain.Models;
 using Moq;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace AssuranceService.Application.Tests;
@@ -183,7 +184,8 @@ public sealed class CreateAssuranceFromDossiersHandlerTests
             primeRepository.Object,
             Mock.Of<IPrimeCalculatorService>(),
             currentUser.Object,
-            invoiceImporter.Object);
+            invoiceImporter.Object,
+            NullLogger<CreateAssuranceFromDossiersHandler>.Instance);
 
         return new TestFixture(handler, assuranceRepository, invoiceImporter);
     }

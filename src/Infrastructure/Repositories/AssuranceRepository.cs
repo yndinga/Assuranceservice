@@ -86,7 +86,6 @@ public class AssuranceRepository : IAssuranceRepository
             query = query.Where(a =>
                 (a.ImportateurNom != null && a.ImportateurNom.Contains(term)) ||
                 (a.ImportateurNIU != null && a.ImportateurNIU.Contains(term)) ||
-                a.NumeroAFI.Contains(term) ||
                 a.OCRE.Contains(term) ||
                 a.PCRE.Contains(term) ||
                 (a.Voyage != null && a.Voyage.Maritime != null && a.Voyage.Maritime.NumeroBL != null && a.Voyage.Maritime.NumeroBL.Contains(term)) ||
@@ -128,8 +127,6 @@ public class AssuranceRepository : IAssuranceRepository
     {
         if (assurance.Id == Guid.Empty)
             assurance.Id = Guid.NewGuid();
-        if (string.IsNullOrWhiteSpace(assurance.NumeroAFI))
-            assurance.NumeroAFI = Assurance.GenererNumeroAFI(assurance.Id);
         assurance.CreerLe = DateTime.UtcNow;
         assurance.ModifierLe = DateTime.UtcNow;
 

@@ -323,7 +323,6 @@ api.MapGet("/assurances/ouvertes", async (
     {
         var term = search.Trim();
         query = query.Where(assurance =>
-            assurance.NumeroAFI.Contains(term) ||
             (assurance.NoPolice != null && assurance.NoPolice.Contains(term)) ||
             (assurance.NumeroCert != null && assurance.NumeroCert.Contains(term)) ||
             (assurance.NoFacture != null && assurance.NoFacture.Contains(term)) ||
@@ -337,7 +336,6 @@ api.MapGet("/assurances/ouvertes", async (
         .Select(assurance => new
         {
             assurance.Id,
-            assurance.NumeroAFI,
             assurance.NoPolice,
             assurance.NumeroCert,
             assurance.NoFacture,
@@ -386,7 +384,7 @@ api.MapGet("/assurances/transport-source/{assuranceReference}", async (
     if (Guid.TryParse(reference, out var assuranceId))
         query = query.Where(assurance => assurance.Id == assuranceId);
     else
-        query = query.Where(assurance => assurance.NoPolice == reference || assurance.NumeroAFI == reference);
+        query = query.Where(assurance => assurance.NoPolice == reference);
 
     if (!string.IsNullOrWhiteSpace(organisation))
     {
@@ -640,7 +638,6 @@ api.MapGet("/admin/declarations/{declarationId:guid}/consumption", async (
         .Select(item => new
         {
             item.Assurance.Id,
-            item.Assurance.NumeroAFI,
             item.Assurance.NoPolice
         })
         .Union(db.AssuranceTransportSources
@@ -649,7 +646,6 @@ api.MapGet("/admin/declarations/{declarationId:guid}/consumption", async (
             .Select(item => new
             {
                 item.Assurance.Id,
-                item.Assurance.NumeroAFI,
                 item.Assurance.NoPolice
             }))
         .Distinct()
@@ -682,11 +678,11 @@ api.MapDelete("/admin/assurances/{reference}/complete", async (
     var assurance = Guid.TryParse(normalizedReference, out var assuranceId)
         ? await db.Assurances.AsNoTracking()
             .Where(item => item.Id == assuranceId)
-            .Select(item => new { item.Id, item.NumeroAFI, item.NoPolice })
+            .Select(item => new { item.Id, item.NoPolice })
             .FirstOrDefaultAsync(cancellationToken)
         : await db.Assurances.AsNoTracking()
-            .Where(item => item.NoPolice == normalizedReference || item.NumeroAFI == normalizedReference)
-            .Select(item => new { item.Id, item.NumeroAFI, item.NoPolice })
+            .Where(item => item.NoPolice == normalizedReference)
+            .Select(item => new { item.Id, item.NoPolice })
             .FirstOrDefaultAsync(cancellationToken);
 
     if (assurance is null)
@@ -816,7 +812,6 @@ api.MapDelete("/admin/assurances/{reference}/complete", async (
     {
         message = "Assurance complete supprimee.",
         id = assurance.Id,
-        numeroAFI = assurance.NumeroAFI,
         assurance = assurance.NoPolice,
         tables = deletedTables
     });

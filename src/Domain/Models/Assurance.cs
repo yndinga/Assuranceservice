@@ -8,10 +8,6 @@ namespace AssuranceService.Domain.Models;
 [Table("Assurances")]
 public class Assurance : BaseModel
 {
-    [Required]
-    [MaxLength(50)]
-    public string NumeroAFI { get; set; } = string.Empty;
-
     public string? NoPolice { get; set; }
 
     [Column(TypeName = "nvarchar(250)")]
@@ -92,6 +88,4 @@ public class Assurance : BaseModel
     [NotMapped]
     public decimal VolumeTotal => Lignes.Sum(ligne => ligne.Volume ?? 0m);
 
-    public static string GenererNumeroAFI(Guid assuranceId) =>
-        $"AFI-{assuranceId:N}".ToUpperInvariant();
 }

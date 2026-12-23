@@ -312,7 +312,6 @@ public static class DatabaseMigrationsExtensions
             BEGIN
                 CREATE TABLE [dbo].[Assurances](
                     [Id] uniqueidentifier NOT NULL,
-                    [NumeroAFI] nvarchar(50) NOT NULL,
                     [NoPolice] nvarchar(255) NULL,
                     [NoFacture] nvarchar(250) NULL,
                     [NumeroCert] nvarchar(25) NULL,
@@ -355,7 +354,6 @@ public static class DatabaseMigrationsExtensions
 
                 CREATE UNIQUE INDEX [IX_Assurances_NoPolice] ON [dbo].[Assurances]([NoPolice]) WHERE [NoPolice] IS NOT NULL;
                 CREATE UNIQUE INDEX [IX_Assurances_NumeroCert] ON [dbo].[Assurances]([NumeroCert]) WHERE [NumeroCert] IS NOT NULL;
-                CREATE UNIQUE INDEX [IX_Assurances_NumeroAFI] ON [dbo].[Assurances]([NumeroAFI]);
 
                 IF OBJECT_ID(N'[dbo].[Garanties]', N'U') IS NOT NULL
                 BEGIN
@@ -391,23 +389,12 @@ public static class DatabaseMigrationsExtensions
                 IF COL_LENGTH(N'dbo.Assurances', N'DureeJours') IS NULL
                     ALTER TABLE [dbo].[Assurances] ADD [DureeJours] int NULL;
 
-                IF COL_LENGTH(N'dbo.Assurances', N'NumeroAFI') IS NULL
-                    ALTER TABLE [dbo].[Assurances] ADD [NumeroAFI] nvarchar(50) NULL;
-
-                UPDATE [dbo].[Assurances]
-                SET [NumeroAFI] = UPPER(CONCAT(N'AFI-', REPLACE(CONVERT(nvarchar(36), [Id]), N'-', N'')))
-                WHERE [NumeroAFI] IS NULL OR LTRIM(RTRIM([NumeroAFI])) = N'';
-
                 UPDATE [dbo].[Assurances]
                 SET [DureeJours] = TRY_CONVERT(int, NULLIF(LTRIM(RTRIM([Duree])), N''))
                 WHERE [DureeJours] IS NULL
                   AND TRY_CONVERT(int, NULLIF(LTRIM(RTRIM([Duree])), N'')) > 0;
 
-                IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'[dbo].[Assurances]') AND name = N'NumeroAFI' AND is_nullable = 1)
-                    ALTER TABLE [dbo].[Assurances] ALTER COLUMN [NumeroAFI] nvarchar(50) NOT NULL;
 
-                IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'[dbo].[Assurances]') AND name = N'IX_Assurances_NumeroAFI')
-                    CREATE UNIQUE INDEX [IX_Assurances_NumeroAFI] ON [dbo].[Assurances]([NumeroAFI]);
             END
 
             IF OBJECT_ID(N'[dbo].[Documents]', N'U') IS NOT NULL

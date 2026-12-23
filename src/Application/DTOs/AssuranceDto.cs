@@ -6,7 +6,6 @@
 public record AssuranceDto
 {
     public Guid ID { get; init; }
-    public string NumeroAFI { get; init; } = string.Empty;
     
     // NumÃ©rotation
     public string? NoPolice { get; init; }

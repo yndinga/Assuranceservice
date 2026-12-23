@@ -147,8 +147,6 @@ public class AssuranceDbContext : DbContext
         {
             entity.ToTable("Assurances");
             entity.HasKey(a => a.Id);
-            entity.Property(a => a.NumeroAFI).IsRequired().HasMaxLength(50);
-            entity.HasIndex(a => a.NumeroAFI).IsUnique();
             entity.Property(a => a.NoPolice).HasMaxLength(255);
             entity.HasIndex(a => a.NoPolice)
                   .IsUnique()

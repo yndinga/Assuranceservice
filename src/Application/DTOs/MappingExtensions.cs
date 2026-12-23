@@ -19,7 +19,6 @@ public static class MappingExtensions
         return new AssuranceDto
         {
             ID = assurance.Id,
-            NumeroAFI = assurance.NumeroAFI,
             NoPolice = assurance.NoPolice,
             NumeroCert = assurance.NumeroCert,
             NoFacture = assurance.NoFacture,
@@ -91,7 +90,6 @@ public static class MappingExtensions
         return new AssuranceDetailDto
         {
             ID = baseDto.ID,
-            NumeroAFI = baseDto.NumeroAFI,
             NoPolice = baseDto.NoPolice,
             NumeroCert = baseDto.NumeroCert,
             NoFacture = baseDto.NoFacture,
