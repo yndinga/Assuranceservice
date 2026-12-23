@@ -12,7 +12,6 @@ public class SignerAssuranceHandler : IRequestHandler<SignerAssuranceCommand, Un
 {
     private readonly IAssuranceRepository _assuranceRepository;
     private readonly INumeroGeneratorService _numeroGeneratorService;
-    private readonly IPartenaireService _partenaireService;
     private readonly IPublishEndpoint _publishEndpoint;
     private readonly ILogger<SignerAssuranceHandler> _logger;
     private readonly ICurrentUserService _currentUser;
@@ -20,14 +19,12 @@ public class SignerAssuranceHandler : IRequestHandler<SignerAssuranceCommand, Un
     public SignerAssuranceHandler(
         IAssuranceRepository assuranceRepository,
         INumeroGeneratorService numeroGeneratorService,
-        IPartenaireService partenaireService,
         IPublishEndpoint publishEndpoint,
         ILogger<SignerAssuranceHandler> logger,
         ICurrentUserService currentUser)
     {
         _assuranceRepository = assuranceRepository;
         _numeroGeneratorService = numeroGeneratorService;
-        _partenaireService = partenaireService;
         _publishEndpoint = publishEndpoint;
         _logger = logger;
         _currentUser = currentUser;
@@ -90,13 +87,12 @@ public class SignerAssuranceHandler : IRequestHandler<SignerAssuranceCommand, Un
 
             if (string.IsNullOrWhiteSpace(assurance.NoPolice))
             {
-                var assureurCode = await ResolveAssureurCodeAsync(assurance.Partenaire);
-                assurance.NoPolice = await _numeroGeneratorService.GenerateNoPoliceLAsync(assureurCode);
+                throw new InvalidOperationException("Le numero de police doit etre attribue a la soumission avant signature. Verifiez les assurances soumises avant la mise a jour.");
             }
 
             if (string.IsNullOrWhiteSpace(assurance.NumeroCert))
             {
-                assurance.NumeroCert = await _numeroGeneratorService.GenerateNumeroCertAsync();
+                throw new InvalidOperationException("Le numero de certificat doit etre attribue a la soumission avant signature.");
             }
 
             assurance.DateDebut = signedAt;
@@ -149,25 +145,6 @@ public class SignerAssuranceHandler : IRequestHandler<SignerAssuranceCommand, Un
         }
 
         return days;
-    }
-
-    private async Task<string> ResolveAssureurCodeAsync(string? partenaire)
-    {
-        var normalized = NormalizeRequired(partenaire, "Assureur requis pour attribuer le numero de police.");
-
-        if (normalized.StartsWith("SEG", StringComparison.OrdinalIgnoreCase))
-        {
-            var organisation = await _partenaireService.GetOrganisationAsync(normalized);
-            var sigle = NormalizeOptional(organisation?.Sigle);
-            if (sigle is null)
-            {
-                throw new InvalidOperationException($"Impossible de retrouver le code court de l'assureur {normalized}.");
-            }
-
-            return sigle;
-        }
-
-        return normalized;
     }
 
     private static string NormalizeRequired(string? value, string message)

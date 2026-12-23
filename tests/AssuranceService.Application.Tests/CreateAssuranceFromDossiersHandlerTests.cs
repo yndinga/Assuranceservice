@@ -121,6 +121,35 @@ public sealed class CreateAssuranceFromDossiersHandlerTests
         Assert.Equal(5m, result.VolumeTotal);
     }
 
+    [Fact]
+    public async Task Handle_ReturnsCreatedAssuranceWhenInvoiceImportFails()
+    {
+        var dossier = CreateDossier("DI-001", "CG", "PNR", 10m);
+        var fixture = CreateFixture(dossier);
+        fixture.InvoiceImporter
+            .Setup(importer => importer.ImportAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<IReadOnlyCollection<DeclarationInvoiceSelection>>(),
+                It.IsAny<string>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("Declaration documents unavailable."));
+
+        var result = await fixture.Handler.Handle(CreateCommand(dossier), CancellationToken.None);
+
+        Assert.NotEqual(Guid.Empty, result.ID);
+        fixture.AssuranceRepository.Verify(repository => repository.CreateAsync(It.IsAny<Assurance>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CreationFromAirDeclarationPreservesAircraftType()
+    {
+        var dossier=CreateDossier("DI-AIR","BE","ANR",10m) with {ModeDeTransport="AR"};
+        var fixture=CreateFixture(dossier);
+        fixture.TransportRepository.Setup(r=>r.AddAerienAsync(It.IsAny<Aerien>(),It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        await fixture.Handler.Handle(CreateCommand(dossier) with {TypeAvion="Cargo"},default);
+        fixture.TransportRepository.Verify(r=>r.AddAerienAsync(It.Is<Aerien>(a=>a.TypeAvion=="Cargo"),It.IsAny<CancellationToken>()),Times.Once);
+    }
+
     private static TestFixture CreateFixture(params DeclarationDossierSource[] dossiers)
     {
         var declarationClient = new Mock<IDeclarationDossierClient>();
@@ -187,7 +216,7 @@ public sealed class CreateAssuranceFromDossiersHandlerTests
             invoiceImporter.Object,
             NullLogger<CreateAssuranceFromDossiersHandler>.Instance);
 
-        return new TestFixture(handler, assuranceRepository, invoiceImporter);
+        return new TestFixture(handler, assuranceRepository, invoiceImporter, transportRepository);
     }
 
     private static CreateAssuranceFromDossiersCommand CreateCommand(params DeclarationDossierSource[] dossiers)
@@ -285,5 +314,6 @@ public sealed class CreateAssuranceFromDossiersHandlerTests
     private sealed record TestFixture(
         CreateAssuranceFromDossiersHandler Handler,
         Mock<IAssuranceRepository> AssuranceRepository,
-        Mock<IDeclarationInvoiceImporter> InvoiceImporter);
+        Mock<IDeclarationInvoiceImporter> InvoiceImporter,
+        Mock<ITransportDetailsRepository> TransportRepository);
 }

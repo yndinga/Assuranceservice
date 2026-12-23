@@ -22,6 +22,7 @@ public record UpdateAssuranceCommand : IRequest<Unit>
     public string? Transit { get; init; }
     public string? NomNavire { get; init; }
     public string? TypeNavire { get; init; }
+    public string? TypeAvion { get; init; }
     public string ModifierPar { get; init; } = string.Empty;
 }
 

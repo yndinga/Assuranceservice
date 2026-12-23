@@ -214,6 +214,7 @@ public sealed class CreateAssuranceFromDossierHandler : IRequestHandler<CreateAs
             case ModeDeTransportCodes.Aerien:
                 await _transportDetailsRepository.AddAerienAsync(new Aerien
                 {
+                    TypeAvion = (request.TypeAvion ?? request.TypeNavire)?.Trim(),
                     VoyageId = voyageId,
                     AeroportEmbarquementCode = NormalizeCode(commande.AeroportEmbarquement),
                     AeroportDebarquementCode = NormalizeCode(commande.AeroportDebarquement),

@@ -40,7 +40,7 @@ public class PartenaireService : IPartenaireService
             && configuredUrl.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase))
         {
             configuredUrl = configuration["ExternalServices:OrganisationGatewayUrl"]
-                ?? "http://192.168.2.89:5000/organisation";
+                ?? "https://srv-guot-cont.gumar.local:5000/organisation";
         }
 
         _partenaireServiceUrl = configuredUrl.TrimEnd('/');

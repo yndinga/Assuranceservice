@@ -7,6 +7,9 @@ namespace AssuranceService.Domain.Models;
 [Table("Aeriens")]
 public class Aerien : BaseModel
 {
+    [MaxLength(100)]
+    public string? TypeAvion { get; set; }
+
     [MaxLength(50)]
     public string? AeroportEmbarquementCode { get; set; }
 

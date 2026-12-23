@@ -22,6 +22,8 @@ public interface IAssuranceRepository
     Task<IEnumerable<Assurance>> GetByIntermediaireCodeAsync(string intermediaireCode);
     Task<Assurance> CreateAsync(Assurance assurance);
     Task<Assurance> UpdateAsync(Assurance assurance);
+    /// <summary>Reserve le numero et enregistre assurance/visas dans une meme transaction SQL.</summary>
+    Task AssignNumbersAndSaveAsync(Assurance assurance, string? prefix, DateTime submittedAtUtc, CancellationToken cancellationToken);
     Task DeleteAsync(Guid id);
     Task<bool> ExistsAsync(Guid id);
     Task<Assurance?> GetByNoPoliceAsync(string noPolice);

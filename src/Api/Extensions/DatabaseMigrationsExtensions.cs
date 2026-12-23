@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using System.Linq;
@@ -307,6 +307,7 @@ public static class DatabaseMigrationsExtensions
     /// </summary>
     private static async Task EnsureAssurancesTableAsync(DbContext context, CancellationToken cancellationToken)
     {
+        await context.Database.ExecuteSqlRawAsync(AssuranceService.Infrastructure.Data.AssurancePolicyCounterSchema.CreateSql, cancellationToken);
         await context.Database.ExecuteSqlRawAsync("""
             IF OBJECT_ID(N'[dbo].[Assurances]', N'U') IS NULL
             BEGIN
@@ -371,6 +372,7 @@ public static class DatabaseMigrationsExtensions
     /// </summary>
     private static async Task EnsureCurrentAssuranceSchemaAsync(DbContext context, CancellationToken cancellationToken)
     {
+        await context.Database.ExecuteSqlRawAsync(AssuranceService.Infrastructure.Data.AssurancePolicyCounterSchema.CreateSql, cancellationToken);
         await context.Database.ExecuteSqlRawAsync("""
             IF OBJECT_ID(N'[dbo].[Assurances]', N'U') IS NOT NULL
             BEGIN

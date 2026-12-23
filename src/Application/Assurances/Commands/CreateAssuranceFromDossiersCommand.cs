@@ -34,4 +34,7 @@ public sealed record CreateAssuranceFromDossiersCommand(
     string? NomNavire,
     string? TypeNavire,
     string? NumeroLTA,
-    string? NumeroLV) : IRequest<AssuranceDetailDto>;
+    string? NumeroLV) : IRequest<AssuranceDetailDto>
+{
+    public string? TypeAvion { get; init; }
+}

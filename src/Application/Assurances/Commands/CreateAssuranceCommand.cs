@@ -4,7 +4,7 @@ namespace AssuranceService.Application.Assurances.Commands;
 
 public record CreateAssuranceCommand : IRequest<Guid>
 {
-    // NoPolice et NumeroCert sont générés automatiquement lors de la signature.
+    // NoPolice et NumeroCert sont attribues par l API a la soumission.
     public string ImportateurNom { get; init; } = string.Empty;
     public string? ImportateurNIU { get; init; }
     public DateTime? DateDebut { get; init; }
@@ -37,6 +37,7 @@ public record CreateAssuranceCommand : IRequest<Guid>
     public string? NomTransporteur { get; init; }
     public string? NomNavire { get; init; }
     public string? TypeNavire { get; init; }
+    public string? TypeAvion { get; init; }
     public string? Transit { get; init; }
     public string? PaysProvenance { get; init; }
     public string? PaysDestination { get; init; }

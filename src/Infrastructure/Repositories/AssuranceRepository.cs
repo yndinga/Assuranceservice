@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AssuranceService.Infrastructure.Repositories;
 
-public class AssuranceRepository : IAssuranceRepository
+public partial class AssuranceRepository : IAssuranceRepository
 {
     private readonly AssuranceDbContext _context;
 

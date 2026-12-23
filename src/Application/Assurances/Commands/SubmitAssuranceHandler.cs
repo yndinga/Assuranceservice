@@ -1,4 +1,4 @@
-﻿using AssuranceService.Application.Common;
+using AssuranceService.Application.Common;
 using AssuranceService.Domain.Constants;
 using AssuranceService.Domain.Events;
 using AssuranceService.Domain.Models;
@@ -19,6 +19,7 @@ public class SubmitAssuranceHandler : IRequestHandler<SubmitAssuranceCommand, Su
     private readonly IPublishEndpoint _publishEndpoint;
     private readonly ILogger<SubmitAssuranceHandler> _logger;
     private readonly IDeclarationDossierClient _declarationClient;
+    private readonly INumeroGeneratorService _numeros;
 
     public SubmitAssuranceHandler(
         IAssuranceRepository assuranceRepository,
@@ -26,7 +27,8 @@ public class SubmitAssuranceHandler : IRequestHandler<SubmitAssuranceCommand, Su
         IPrimeRepository primeRepository,
         IPublishEndpoint publishEndpoint,
         ILogger<SubmitAssuranceHandler> logger,
-        IDeclarationDossierClient declarationClient)
+        IDeclarationDossierClient declarationClient,
+        INumeroGeneratorService numeros)
     {
         _assuranceRepository = assuranceRepository;
         _documentRepository = documentRepository;
@@ -34,6 +36,7 @@ public class SubmitAssuranceHandler : IRequestHandler<SubmitAssuranceCommand, Su
         _publishEndpoint = publishEndpoint;
         _logger = logger;
         _declarationClient = declarationClient;
+        _numeros = numeros;
     }
 
     public async Task<SubmitAssuranceResponse> Handle(SubmitAssuranceCommand request, CancellationToken cancellationToken)
@@ -57,13 +60,14 @@ public class SubmitAssuranceHandler : IRequestHandler<SubmitAssuranceCommand, Su
             throw new InvalidOperationException($"L'assurance doit etre au statut Elabore (42) ou Modification demandee (66) pour etre soumise. Statut actuel: {assurance.Etat}");
         }
 
+        AssuranceSubmissionRequirements.Validate(assurance);
         await ValidateDeclarationSourcesAsync(assurance, cancellationToken);
 
         // 3. Valider qu'il y a au moins un document (existence par AssuranceId uniquement)
         var hasDocument = await _documentRepository.ExistsByAssuranceIdAsync(request.AssuranceId, cancellationToken);
         if (!hasDocument)
         {
-            throw new InvalidOperationException("L'assurance doit contenir au moins une facture.");
+            throw new InvalidOperationException("L'assurance doit contenir au moins un fichier joint.");
         }
 
         // 4. Valider qu'il y a une prime dÃ©jÃ  calculÃ©e
@@ -87,15 +91,15 @@ public class SubmitAssuranceHandler : IRequestHandler<SubmitAssuranceCommand, Su
             assurance.Intermediaire = null;
         }
 
-        // 6. La numerotation est reservee a la signature de l'assurance.
+        var submittedAtUtc = DateTime.UtcNow;
 
         // 7. Via intermÃ©diaire : crÃ©er la ligne VisaAssurance (signataire) â€” une seule ligne par assurance
         assurance.Etat = StatutAssuranceCodes.IsModificationDemandee(assurance.Etat)
             ? StatutAssuranceCodes.ModificationSoumise
             : StatutAssuranceCodes.VisaDemande;
-        assurance.ModifierLe = DateTime.UtcNow;
+        assurance.ModifierLe = submittedAtUtc;
 
-        // VisaAssurance : Ã©crit uniquement lors de la signature (pas ici)
+        // Le visa en attente est cree a la soumission, puis complete a la signature.
         var visa = assurance.Visas.FirstOrDefault(item =>
             string.Equals(item.TypePartenaire, typePartenaire, StringComparison.OrdinalIgnoreCase)
             && string.Equals(item.Organisation, codeSignataire, StringComparison.OrdinalIgnoreCase));
@@ -122,9 +126,9 @@ public class SubmitAssuranceHandler : IRequestHandler<SubmitAssuranceCommand, Su
         visa.ModifierPar = "System";
         visa.ModifierLe = DateTime.UtcNow;
 
-        await _assuranceRepository.UpdateAsync(assurance);
+        await _numeros.AssignNumbersOnSubmissionAsync(assurance, submittedAtUtc, cancellationToken);
 
-        var submittedAt = assurance.ModifierLe ?? DateTime.UtcNow;
+        var submittedAt = submittedAtUtc;
         await _publishEndpoint.Publish(new AssuranceSubmittedEvent
         {
             AssuranceId = assurance.Id,

@@ -1,110 +1,26 @@
 using AssuranceService.Application.Common;
+using AssuranceService.Domain.Models;
 
 namespace AssuranceService.Application.Services;
 
-/// <summary>
-/// Service de generation des numeros de police et certificat.
-/// </summary>
-public class NumeroGeneratorService : INumeroGeneratorService
+public class NumeroGeneratorService(IAssuranceRepository repository, IPartenaireService partenaires) : INumeroGeneratorService
 {
-    private readonly IAssuranceRepository _assuranceRepository;
-    private static readonly SemaphoreSlim _semaphore = new(1, 1);
-
-    public NumeroGeneratorService(IAssuranceRepository assuranceRepository)
+    public async Task AssignNumbersOnSubmissionAsync(Assurance assurance, DateTime submittedAtUtc, CancellationToken cancellationToken)
     {
-        _assuranceRepository = assuranceRepository;
-    }
-
-    /// <summary>
-    /// Genere le NoPolice uniquement a la signature :
-    /// {CodeAssureur}{Compteur:D6}{JJMMAA}. Exemple: AAC100017250723.
-    /// </summary>
-    public async Task<string> GenerateNoPoliceLAsync(string codePartenaire)
-    {
-        var codeAssureur = NormalizeAssureurCode(codePartenaire);
-        var compteur = await GetNextCompteurAsync();
-        var dateFormat = DateTime.Now.ToString("ddMMyy");
-
-        return $"{codeAssureur}{compteur:D6}{dateFormat}";
-    }
-
-    /// <summary>
-    /// Genere le NumeroCert sans dependance a l'assureur: {Compteur:D6}{AAMMJJ}.
-    /// </summary>
-    public async Task<string> GenerateNumeroCertAsync()
-    {
-        await _semaphore.WaitAsync();
-        try
+        string? prefix = null;
+        if (string.IsNullOrWhiteSpace(assurance.NoPolice))
         {
-            var jour = DateTime.Now.ToString("yyMMdd");
-            var lastNumeroCert = await _assuranceRepository.GetLastNumeroCertAsync();
-
-            int prochainCompteur;
-            if (string.IsNullOrEmpty(lastNumeroCert))
+            var code = assurance.Partenaire?.Trim();
+            if (string.IsNullOrWhiteSpace(code)) throw new InvalidOperationException("Assureur requis pour attribuer le numero de police.");
+            if (code.StartsWith("SEG", StringComparison.OrdinalIgnoreCase))
             {
-                prochainCompteur = 1;
+                var organisation = await partenaires.GetOrganisationAsync(code);
+                code = organisation?.Sigle;
+                if (string.IsNullOrWhiteSpace(code)) throw new InvalidOperationException("Le code court de l assureur est manquant. Renseignez son sigle metier (exemple : AAC).");
             }
-            else
-            {
-                prochainCompteur = int.Parse(lastNumeroCert[..6]) + 1;
-            }
-
-            return prochainCompteur.ToString("D6") + jour;
+            prefix = AssurancePolicyNumber.Prefix(code);
         }
-        finally
-        {
-            _semaphore.Release();
-        }
+        await repository.AssignNumbersAndSaveAsync(assurance, prefix, submittedAtUtc, cancellationToken);
     }
 
-    public async Task<int> GetNextCompteurAsync()
-    {
-        await _semaphore.WaitAsync();
-        try
-        {
-            return await GetDernierCompteurNoPoliceAsync() + 1;
-        }
-        finally
-        {
-            _semaphore.Release();
-        }
-    }
-
-    private async Task<int> GetDernierCompteurNoPoliceAsync()
-    {
-        var assurances = await _assuranceRepository.GetAllAsync();
-
-        var dernierCompteur = assurances
-            .Where(a => !string.IsNullOrWhiteSpace(a.NoPolice) && a.NoPolice.Length >= 13)
-            .Select(a =>
-            {
-                if (int.TryParse(a.NoPolice![3..9], out var compteur))
-                {
-                    return (int?)compteur;
-                }
-
-                return null;
-            })
-            .Where(compteur => compteur.HasValue)
-            .OrderByDescending(compteur => compteur!.Value)
-            .FirstOrDefault();
-
-        return dernierCompteur ?? 0;
-    }
-
-    private static string NormalizeAssureurCode(string codePartenaire)
-    {
-        var normalized = new string((codePartenaire ?? string.Empty)
-            .Trim()
-            .ToUpperInvariant()
-            .Where(char.IsLetterOrDigit)
-            .ToArray());
-
-        if (normalized.Length < 3)
-        {
-            throw new InvalidOperationException("Le code assureur doit contenir au moins 3 caracteres.");
-        }
-
-        return normalized[..3];
-    }
 }

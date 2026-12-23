@@ -1,4 +1,4 @@
-﻿namespace AssuranceService.Application.DTOs;
+namespace AssuranceService.Application.DTOs;
 
 /// <summary>
 /// DTO pour Assurance (sans les collections de navigation)
@@ -60,6 +60,7 @@ public record AssuranceDto
     public string? NomTransporteur { get; init; }
     public string? NomNavire { get; init; }
     public string? TypeNavire { get; init; }
+    public string? TypeAvion { get; init; }
     public string? Transit { get; init; }
     public string? PaysProvenance { get; init; }
     public string? PaysDestination { get; init; }

@@ -54,6 +54,12 @@ public class UpdateAssuranceHandler : IRequestHandler<UpdateAssuranceCommand, Un
 
         assurance.Voyage.Transit = NormalizeOptional(request.Transit);
 
+        if (modeDeTransport == ModeDeTransportCodes.Aerien && request.TypeAvion is not null)
+        {
+            assurance.Voyage.Aerien ??= new Aerien { VoyageId = assurance.Voyage.Id };
+            assurance.Voyage.Aerien.TypeAvion = request.TypeAvion.Trim();
+        }
+
         assurance.Voyage.ApplyNavireDetails(modeDeTransport, request.NomNavire, request.TypeNavire);
 
         assurance.GarantieId = ParseOptionalGuid(request.Garantie) ?? assurance.GarantieId;

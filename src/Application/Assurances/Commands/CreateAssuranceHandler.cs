@@ -105,6 +105,7 @@ public class CreateAssuranceHandler : IRequestHandler<CreateAssuranceCommand, Gu
             case ModeDeTransportCodes.Aerien:
                 await _transportDetailsRepository.AddAerienAsync(new Aerien
                 {
+                    TypeAvion = (request.TypeAvion ?? request.TypeNavire)?.Trim(),
                     VoyageId = voyage.Id,
                     AeroportEmbarquementCode = NormalizeCode(request.AeroportEmbarquement),
                     AeroportDebarquementCode = NormalizeCode(request.AeroportDebarquement),

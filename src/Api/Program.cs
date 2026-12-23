@@ -153,7 +153,7 @@ api.MapPost("/assurances/from-dossier/{dossierId:guid}", async (Guid dossierId, 
         body.NomNavire,
         body.TypeNavire,
         body.NumeroLTA,
-        body.NumeroLV));
+        body.NumeroLV) { TypeAvion = body.TypeAvion });
     return Results.Created($"/api/v1/assurances/{assurance.ID}", assurance);
 });
 
@@ -188,7 +188,7 @@ api.MapPost("/assurances/from-dossiers", async (CreateAssuranceFromDossiersReque
         body.NomNavire,
         body.TypeNavire,
         body.NumeroLTA,
-        body.NumeroLV));
+        body.NumeroLV) { TypeAvion = body.TypeAvion });
 
     return Results.Created($"/api/v1/assurances/{assurance.ID}", assurance);
 })
@@ -1305,7 +1305,10 @@ public sealed record CreateAssuranceFromDossierRequest(
     string? NomNavire,
     string? TypeNavire,
     string? NumeroLTA,
-    string? NumeroLV);
+    string? NumeroLV)
+{
+    public string? TypeAvion { get; init; }
+}
 
 public sealed record AssuranceLigneSelectionRequest(
     Guid DossierId,
@@ -1338,4 +1341,7 @@ public sealed record CreateAssuranceFromDossiersRequest(
     string? NomNavire,
     string? TypeNavire,
     string? NumeroLTA,
-    string? NumeroLV);
+    string? NumeroLV)
+{
+    public string? TypeAvion { get; init; }
+}
